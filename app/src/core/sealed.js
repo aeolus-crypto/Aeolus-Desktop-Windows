@@ -1,0 +1,138 @@
+'use strict';
+// Files sealed with a random master key that the platform (Windows DPAPI) keeps encrypted. The file name
+// is authenticated too, so one file can't be swapped for another.
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const MAGIC = Buffer.from('AEO1');
+
+// An antivirus or indexer can hold a file for a moment, which makes rename and delete fail.
+function retryBusy(fn) {
+  for (let i = 0; ; i++) {
+    try { return fn(); } catch (e) {
+      if (i >= 10 || !['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+}
+
+function writeAtomic(file, data) {
+  const tmp = file + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
+  const fd = fs.openSync(tmp, 'w', 0o600);
+  try {
+    fs.writeSync(fd, data);
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  retryBusy(() => fs.renameSync(tmp, file));
+}
+
+class Sealer {
+  constructor(dir, platform) {
+    this.dir = dir;
+    this.platform = platform;
+    this._key = null;
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    try { fs.chmodSync(dir, 0o700); } catch (_) {}
+  }
+
+  get keyFile() { return path.join(this.dir, 'master.key'); }
+
+  key() {
+    if (this._key) return this._key;
+    if (fs.existsSync(this.keyFile)) {
+      const sealed = fs.readFileSync(this.keyFile);
+      const k = this.platform.unseal(sealed);
+      if (!k || k.length !== 32) throw new Error('Secure storage could not be opened on this device');
+      this._key = Buffer.from(k);
+    } else {
+      const k = crypto.randomBytes(32);
+      writeAtomic(this.keyFile, this.platform.seal(k));
+      this._key = k;
+    }
+    return this._key;
+  }
+
+  encrypt(name, plain) {
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', this.key(), iv);
+    c.setAAD(Buffer.from(name));
+    const ct = Buffer.concat([c.update(plain), c.final()]);
+    return Buffer.concat([MAGIC, iv, ct, c.getAuthTag()]);
+  }
+
+  decrypt(name, blob) {
+    if (blob.length < 4 + 12 + 16 || !blob.subarray(0, 4).equals(MAGIC)) throw new Error('bad sealed file');
+    const iv = blob.subarray(4, 16), tag = blob.subarray(blob.length - 16), ct = blob.subarray(16, blob.length - 16);
+    const d = crypto.createDecipheriv('aes-256-gcm', this.key(), iv);
+    d.setAAD(Buffer.from(name));
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(ct), d.final()]);
+  }
+
+  forgetKey() {
+    if (this._key) this._key.fill(0);
+    this._key = null;
+  }
+
+  destroy() {
+    if (this._key) this._key.fill(0);
+    this._key = null;
+    try { fs.rmSync(this.keyFile, { force: true }); } catch (_) {}
+  }
+}
+
+class SealedStore {
+  constructor(sealer, name) {
+    this.sealer = sealer;
+    this.name = name;
+    this.file = path.join(sealer.dir, name + '.bin');
+    this._data = null;
+  }
+
+  _load() {
+    if (this._data) return this._data;
+    if (!fs.existsSync(this.file)) { this._data = {}; return this._data; }
+    const plain = this.sealer.decrypt(this.name, fs.readFileSync(this.file));
+    this._data = JSON.parse(plain.toString('utf8'));
+    plain.fill(0);
+    return this._data;
+  }
+
+  forget() { this._data = null; }
+
+  get(k) { const v = this._load()[k]; return v === undefined ? null : v; }
+  has(k) { return Object.prototype.hasOwnProperty.call(this._load(), k); }
+  keys() { return Object.keys(this._load()); }
+
+  set(k, v) {
+    const d = this._load();
+    d[k] = v;
+    this._flush();
+    return true;
+  }
+
+  remove(k) {
+    const d = this._load();
+    delete d[k];
+    this._flush();
+    return true;
+  }
+
+  clear() {
+    this._data = {};
+    try { retryBusy(() => fs.rmSync(this.file, { force: true })); } catch (_) {}
+    return true;
+  }
+
+  _flush() {
+    const plain = Buffer.from(JSON.stringify(this._data), 'utf8');
+    writeAtomic(this.file, this.sealer.encrypt(this.name, plain));
+    plain.fill(0);
+  }
+}
+
+module.exports = { Sealer, SealedStore, writeAtomic, retryBusy };

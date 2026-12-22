@@ -1,0 +1,41 @@
+# Aeolus Wallet Desktop (Windows)
+
+A non-custodial Zephyr wallet for 64-bit Windows 10 (1809 or later) and Windows 11: PIN or passphrase unlock,
+Windows Hello, encrypted storage backed by Windows data protection (DPAPI), a fixed list of nodes over TLS,
+and optional Tor.
+
+## Build it
+
+1. Install [Node.js LTS](https://nodejs.org) (22.12 or newer), [Python 3](https://www.python.org/downloads/)
+   and [Git](https://git-scm.com).
+2. Install WSL with `wsl --install`, then [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+   with WSL integration on. They compile the wallet engine and Tor.
+3. Clone this repository, open PowerShell in it and run:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\build-windows.ps1
+   ```
+
+The first build compiles everything from source and takes a while. The installer is saved as
+`app\dist\Aeolus-Desktop-v1.0-Setup-x64.exe`. If the build stops with "Cannot create symbolic link", turn on
+Developer Mode in Windows Settings and run it again.
+
+On Linux with Docker, `./windows/build_windows.sh` compiles only the engine and Tor, into `app/resources/bin-win/`.
+
+## Run it
+
+Double-click the installer. The app isn't signed, so Windows may say "Windows protected your PC": choose
+More info, then Run anyway. Uninstalling keeps your wallet.
+
+To run from source after a build: `cd app`, then `npm start`.
+
+## What's inside
+
+| Folder | What it is |
+|---|---|
+| `app/` | The Electron app, its tests and packaging |
+| `engine/` | `aeolus-engine`, the wallet process the app talks to |
+| `zephyr-engine/` | Pinned Zephyr sources and patches |
+| `windows/` | Build script for the engine and Tor, and the release signing script |
+
+Run the tests with `cd app`, `npm ci` and `npm test`.

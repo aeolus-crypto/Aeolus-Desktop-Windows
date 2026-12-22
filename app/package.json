@@ -1,0 +1,96 @@
+{
+  "name": "aeolus-wallet",
+  "productName": "Aeolus Desktop",
+  "version": "1.0.0",
+  "description": "Aeolus Desktop v1.0: a non-custodial Zephyr wallet",
+  "main": "src/main/main.js",
+  "license": "UNLICENSED",
+  "private": true,
+  "author": {
+    "name": "Aeolus",
+    "email": "aeoluswallet@protonmail.com"
+  },
+  "homepage": "https://github.com/aeolus-crypto",
+  "scripts": {
+    "www": "node scripts/prepare_www.js",
+    "start": "npm run www && electron .",
+    "test": "node --test tests/*.test.js",
+    "dist:win": "npm run www && electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.aeolus.wallet.desktop",
+    "productName": "Aeolus Desktop",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "build/www",
+        "to": "www"
+      },
+      {
+        "from": "resources/icons/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "asar": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false
+    },
+    "publish": null,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "resources/icons/256x256.png",
+      "executableName": "Aeolus Desktop",
+      "legalTrademarks": "Aeolus",
+      "extraResources": [
+        {
+          "from": "resources/bin-win",
+          "to": "bin",
+          "filter": [
+            "aeolus-engine.exe",
+            "tor.exe",
+            "BUILDINFO"
+          ]
+        }
+      ],
+      "signAndEditExecutable": true,
+      "verifyUpdateCodeSignature": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Aeolus Desktop",
+      "uninstallDisplayName": "Aeolus Desktop v1.0",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Aeolus-Desktop-v1.0-Setup-x64.exe",
+      "runAfterFinish": true
+    }
+  },
+  "overrides": {
+    "tar": "8.1.10",
+    "semver": "7.8.6"
+  }
+}
