@@ -1,4 +1,4 @@
-# Aeolus Wallet Desktop (Windows)
+# Aeolus Wallet Desktop (Windows) BETA
 
 A non-custodial Zephyr wallet for 64-bit Windows 10 (1809 or later) and Windows 11: PIN or passphrase unlock,
 Windows Hello, encrypted storage backed by Windows data protection (DPAPI), a fixed list of nodes over TLS,
