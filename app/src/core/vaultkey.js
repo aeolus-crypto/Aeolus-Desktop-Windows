@@ -1,6 +1,6 @@
 'use strict';
 // The wallet-file password is stored only wrapped with the PIN or passphrase, inside the sealed vault, so
-// opening it needs the Keychain and the secret. Someone with the Keychain data can still try every 6-digit PIN
+// opening it needs the Windows account and the secret. Someone with both files and account can still try every 6-digit PIN
 // offline; only a passphrase makes that impractical.
 
 const crypto = require('crypto');

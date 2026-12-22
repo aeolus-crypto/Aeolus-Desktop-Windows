@@ -30,8 +30,8 @@ if [ "${1:-}" != "--inside" ]; then
   fetch "$LIBEVENT_FILE" "$LIBEVENT_SHA256" "$LIBEVENT_URLS"
   fetch "$TOR_FILE" "$TOR_SHA256" "$TOR_URLS"
   fetch "$ZLIB_FILE" "$ZLIB_SHA256" "$ZLIB_URLS"
-  [ -d "$ROOT/zephyr-engine/work/zephyr/.git" ] || ZIOS_BACKPORTS=1 "$ROOT/zephyr-engine/scripts/setup_tree.sh"
-  SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct)}"
+  ZIOS_BACKPORTS=1 "$ROOT/zephyr-engine/scripts/setup_tree.sh"
+  SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"
   CA_ARGS=()
   [ -n "${BUILD_CA_BUNDLE:-}" ] && CA_ARGS=(-v "$BUILD_CA_BUNDLE:/etc/aeolus-build-ca.crt:ro" -e BUILD_CA=/etc/aeolus-build-ca.crt)
   exec docker run --rm --network host -e http_proxy -e https_proxy -e HTTP_PROXY -e HTTPS_PROXY -e no_proxy \

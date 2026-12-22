@@ -18,7 +18,7 @@ if ($node -lt [version]'22.12.0') { throw "Node.js $node is too old. Install 22.
 if (-not (Test-Engine)) {
   if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { throw 'WSL is not installed. Run "wsl --install" as administrator, restart, then install Docker Desktop.' }
   Write-Host 'Compiling the wallet engine and Tor. The first build takes a while.'
-  Run wsl.exe --cd $PSScriptRoot -e bash windows/build_windows.sh
+  Run wsl.exe --cd $PSScriptRoot --exec bash windows/build_windows.sh
   if (-not (Test-Engine)) { throw "The engine build finished but $Bin is incomplete." }
 }
 

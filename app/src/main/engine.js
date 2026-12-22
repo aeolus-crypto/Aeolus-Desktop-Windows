@@ -40,13 +40,19 @@ class Engine extends EventEmitter {
   start() {
     if (this._ready) return this._ready;
     this._ready = new Promise((resolve, reject) => {
-      const p = spawn(this.binary, [], {
+      let p;
+      const failed = (e) => {
+        this.proc = null;
+        this._ready = null;
+        reject(new Error('Wallet engine failed to start: ' + e.message));
+      };
+      try { p = spawn(this.binary, [], {
         stdio: ['pipe', 'pipe', 'pipe'],
         env: process.platform === 'win32'
           ? { SystemRoot: process.env.SystemRoot || 'C:\\Windows', TEMP: process.env.TEMP || '', TMP: process.env.TMP || '' }
           : { PATH: process.env.PATH || '', HOME: process.env.HOME || '', LANG: 'C.UTF-8' },
         windowsHide: true,
-      });
+      }); } catch (e) { setImmediate(failed, e); return; }
       this.proc = p;
       let started = false;
       let broken = null;
@@ -78,7 +84,7 @@ class Engine extends EventEmitter {
         if (!w) return;
         this._settle(m.id);
         if (m.ok === true && isPlainObject(m.r)) w.resolve(m.r);
-        else if (m.ok === false) w.reject(new Error(typeof m.e === 'string' && m.e ? m.e.slice(0, 500) : 'engine error'));
+        else if (m.ok === false) w.reject(Object.assign(new Error(typeof m.e === 'string' && m.e ? m.e.slice(0, 500) : 'engine error'), { answered: true }));
         else w.reject(new Error('Wallet engine sent a malformed reply'));
       };
       // Line splitter with a size cap (readline has none), so an endless line can't grow memory forever.
@@ -102,7 +108,7 @@ class Engine extends EventEmitter {
       let errTail = '';
       p.stderr.on('data', (d) => { errTail = (errTail + d).slice(-600); });
       p.stdin.on('error', (e) => { this.log('engine stdin: ' + e.code); });
-      p.on('error', (e) => { if (!started) reject(new Error('Wallet engine failed to start: ' + e.message)); });
+      p.on('error', (e) => { if (!started && this.proc === p) failed(e); });
       p.on('exit', (code, sig) => {
         const crashed = sig !== null || (code !== null && code >= 128);
         this.log('engine exited ' + (code !== null ? code : sig) + (crashed ? ' (crashed)' : '') +

@@ -1,5 +1,4 @@
 'use strict';
-// Windows platform layer.
 //  - seal/unseal: Electron safeStorage, which is DPAPI for the signed-in user.
 //  - biometric: Windows Hello. 'ok' means Windows signed a fresh random challenge with the app's Hello key
 //    and the signature matches the public key stored when Hello was turned on, never just a yes/no callback.
