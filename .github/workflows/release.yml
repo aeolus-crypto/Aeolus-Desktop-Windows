@@ -1,0 +1,41 @@
+name: Publish v1.1
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: release
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Stop if v1.1 is already published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/v1.1")
+          [ "$code" = 404 ] || { echo "::error::The v1.1 release already exists, or GitHub could not be asked (HTTP $code)."; exit 1; }
+  build:
+    needs: check
+    uses: ./.github/workflows/build.yml
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: files
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd files
+          sha256sum *.exe *.zip > SHA256SUMS-Windows.txt
+          { cat ../.github/release-notes.md; echo '```'; cat SHA256SUMS-Windows.txt; echo '```'; } > ../notes.md
+          gh release create v1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title 'Aeolus Wallet for Windows v1.1 Beta' --notes-file ../notes.md *.exe *.zip SHA256SUMS-Windows.txt
