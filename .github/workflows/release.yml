@@ -36,6 +36,6 @@ jobs:
         run: |
           cd files
           sha256sum *.exe *.zip > SHA256SUMS-Windows.txt
-          { cat ../.github/release-notes.md; echo '```'; cat SHA256SUMS-Windows.txt; echo '```'; } > ../notes.md
+          { cat ../.github/release-notes.md; echo '```'; cat SHA256SUMS-Windows.txt; echo '```'; cat ../.github/release-tip.md; } > ../notes.md
           gh release create v1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title 'Aeolus Wallet for Windows v1.1 Beta' --notes-file ../notes.md *.exe *.zip SHA256SUMS-Windows.txt
