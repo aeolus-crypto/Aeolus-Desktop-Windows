@@ -86,6 +86,20 @@ class Sealer {
     return Buffer.concat([d.update(ct), d.final()]);
   }
 
+  /** The system key store works but no longer holds the key that sealed master.key. */
+  get unreadable() {
+    if (this._key || !fs.existsSync(this.keyFile)) return false;
+    try { if (this.platform.secureBackend() === 'weak') return false; } catch (_) { return false; }
+    let sealed;
+    try { sealed = fs.readFileSync(this.keyFile); } catch (_) { return false; }
+    try {
+      const k = this.platform.unseal(sealed);
+      const ok = !!k && k.length === 32;
+      if (k) k.fill(0);
+      return !ok;
+    } catch (_) { return true; }
+  }
+
   forgetKey() {
     if (this._key) this._key.fill(0);
     this._key = null;

@@ -208,6 +208,8 @@ function fromOurPage(e) {
   return win && e.sender === win.webContents && f && f === win.webContents.mainFrame && /^app:\/\/aeolus\//.test(f.url);
 }
 
+function flushPage() { if (win && !win.isDestroyed()) win.webContents.session.flushStorageData(); }
+
 const ZW_METHODS = {
   warmUp: (w) => w.warmUp(),
   open: async (w, a) => {
@@ -230,7 +232,7 @@ const ZW_METHODS = {
   enrollSendPin: (w, a) => {
     const r = w.enrollSendPin(a);
     // The page saves the wallet right after this; Chromium would keep that in memory for seconds.
-    setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.session.flushStorageData(); }, 300);
+    setTimeout(flushPage, 300);
     return r;
   },
   authorizeSend: (w, a) => w.authorizeSend(a),
@@ -336,7 +338,7 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     case 'clearWalletCache': await ctx.wallet.clearCache(); return true;
     case 'emailDebugLog': return emailDebugLog(arg);
     case 'desktopInfo': return {
-      platform: process.platform, version: app.getVersion(), engine: ctx.engine.version, keyring: ctx.platform.secureBackend(),
+      platform: process.platform, version: app.getVersion(), engine: ctx.engine.version, keyring: ctx.platform.secureBackend(), keyLost: ctx.sealer.unreadable,
       torMode: ctx.torMode(), torBinary: !!ctx.platform.torBinary(), bgSync: ctx.sget('bg_sync') !== false,
       prefs: prefs(), tray: !!tray, bgStatus: Object.assign({}, ctx.bg.status),
     };
@@ -456,11 +458,14 @@ function clipWatch(on) {
 }
 
 async function wipeAll() {
+  // Files sealed with a key that is gone can't be used again, and neither can the key file.
+  if (ctx.sealer.unreadable) { for (const s of ctx.wallet.stores) s.clear(); ctx.sealer.destroy(); }
   ctx.secure.clear();
   const closed = ctx.wallet.wipe();
   ctx.alerts.clear();
   ctx.settings.set('bio_enabled', false);
   pushBio();
+  setTimeout(flushPage, 300);   // the page has just removed its own copy
   await closed;
   return { ok: true };
 }
