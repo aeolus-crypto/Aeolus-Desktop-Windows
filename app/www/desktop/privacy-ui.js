@@ -154,6 +154,8 @@
     return orig.apply(this, a);
   });
   function sendStatus(t) { var st = $('send-status'); if (st) { st.textContent = t; st.style.color = 'var(--coral)'; } }
+  var ss = $('send-status');
+  if (ss) new MutationObserver(function () { if (ss.textContent) ss.scrollIntoView({ block: 'nearest' }); }).observe(ss, { childList: true, characterData: true, subtree: true });
   var sa = $('send-addr');
   if (sa) {
     sa.addEventListener('paste', function (e) {

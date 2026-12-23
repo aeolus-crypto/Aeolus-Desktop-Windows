@@ -115,7 +115,8 @@ char* zios_wallet_relay_prepared(zios_wallet* w, char** err);
 void zios_wallet_discard_prepared(zios_wallet* w);
 
 /* Sets the restore height and rescans the chain from it with the stored keys (no seed needed);
- * also discards a prepared send. Needs a daemon. {"height":n} afterwards. */
+ * also discards a prepared send. {"height":n} afterwards. Fails without changing anything when no
+ * daemon is connected or it is still syncing. */
 char* zios_wallet_rescan(zios_wallet* w, uint64_t height, char** err);
 
 int zios_validate_address(const char* address, int network_type, char** reason);

@@ -1,8 +1,8 @@
 {
   "name": "aeolus-wallet",
-  "productName": "Aeolus Desktop",
-  "version": "1.0.0",
-  "description": "Aeolus Desktop v1.0: a non-custodial Zephyr wallet",
+  "productName": "Aeolus Wallet",
+  "version": "1.1.0",
+  "description": "Aeolus Wallet v1.1: a non-custodial Zephyr wallet",
   "main": "src/main/main.js",
   "license": "UNLICENSED",
   "private": true,
@@ -23,7 +23,7 @@
   },
   "build": {
     "appId": "com.aeolus.wallet.desktop",
-    "productName": "Aeolus Desktop",
+    "productName": "Aeolus Wallet",
     "files": [
       "src/**/*",
       "package.json"
@@ -59,7 +59,7 @@
         }
       ],
       "icon": "resources/icons/256x256.png",
-      "executableName": "Aeolus Desktop",
+      "executableName": "Aeolus Wallet",
       "legalTrademarks": "Aeolus",
       "extraResources": [
         {
@@ -82,10 +82,10 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Aeolus Desktop",
-      "uninstallDisplayName": "Aeolus Desktop v1.0",
+      "shortcutName": "Aeolus Wallet",
+      "uninstallDisplayName": "Aeolus Wallet v1.1",
       "deleteAppDataOnUninstall": false,
-      "artifactName": "Aeolus-Desktop-v1.0-Setup-x64.exe",
+      "artifactName": "Aeolus-Wallet-v1.1-Setup-x64.exe",
       "runAfterFinish": true
     }
   },

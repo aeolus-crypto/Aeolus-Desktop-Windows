@@ -24,26 +24,35 @@ try {
   $null = [Windows.Security.Cryptography.CryptographicBuffer, Windows.Security.Cryptography, ContentType = WindowsRuntime]
   $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + '`' + String.raw`1' } | Select-Object -First 1
-  function Await($op, [Type]$t) { $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); $null = $task.Wait(-1); $task.Result }
+  # The Hello dialog can open behind the wallet window, so -Raise brings it forward while waiting. No timer
+  # callback: a script block on a thread without a runspace ends PowerShell.
+  function Await($op, [Type]$t, [switch]$Raise) {
+    $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op))
+    while (-not $task.Wait(250)) {
+      if ($Raise) {
+        $h = [Aeolus.W]::FindWindow('Credential Dialog Xaml Host', $null)
+        if ($h -ne [System.IntPtr]::Zero) { $null = [Aeolus.W]::SetForegroundWindow($h) }
+      }
+    }
+    $task.Result
+  }
   $KCM = [Windows.Security.Credentials.KeyCredentialManager]
   $ok = Await ($KCM::IsSupportedAsync()) ([bool])
   if ($req.op -eq 'available') { Out-Json @{ s = $(if ($ok) { 'ok' } else { 'unavailable' }) }; exit 0 }
   if (-not $ok) { Out-Json @{ s = 'unavailable' }; exit 0 }
-  # Without this the Hello dialog can open behind the wallet window.
   Add-Type -Namespace Aeolus -Name W -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr FindWindow(string c, string t); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);'
-  $raise = [System.Threading.Timer]::new({ $h = [Aeolus.W]::FindWindow('Credential Dialog Xaml Host', $null); if ($h -ne [System.IntPtr]::Zero) { $null = [Aeolus.W]::SetForegroundWindow($h) } }, $null, 150, 250)
   $RT = [Windows.Security.Credentials.KeyCredentialRetrievalResult]
   if ($req.op -eq 'create') {
-    $r = Await ($KCM::RequestCreateAsync('${CRED_NAME}', [Windows.Security.Credentials.KeyCredentialCreationOption]::ReplaceExisting)) $RT
+    $r = Await ($KCM::RequestCreateAsync('${CRED_NAME}', [Windows.Security.Credentials.KeyCredentialCreationOption]::ReplaceExisting)) $RT -Raise
   } else {
-    $r = Await ($KCM::OpenAsync('${CRED_NAME}')) $RT
+    $r = Await ($KCM::OpenAsync('${CRED_NAME}')) $RT -Raise
   }
   if ($r.Status -ne 'Success') { Out-Json @{ s = [string]$r.Status }; exit 0 }
   $cred = $r.Credential
   $pub = [Windows.Security.Cryptography.CryptographicBuffer]::EncodeToBase64String(
     $cred.RetrievePublicKey([Windows.Security.Cryptography.Core.CryptographicPublicKeyBlobType]::X509SubjectPublicKeyInfo))
   $challenge = [Windows.Security.Cryptography.CryptographicBuffer]::DecodeFromBase64String($req.c)
-  $sr = Await ($cred.RequestSignAsync($challenge)) ([Windows.Security.Credentials.KeyCredentialOperationResult])
+  $sr = Await ($cred.RequestSignAsync($challenge)) ([Windows.Security.Credentials.KeyCredentialOperationResult]) -Raise
   if ($sr.Status -ne 'Success') { Out-Json @{ s = [string]$sr.Status; pub = $pub }; exit 0 }
   Out-Json @{ s = 'ok'; pub = $pub; sig = [Windows.Security.Cryptography.CryptographicBuffer]::EncodeToBase64String($sr.Result) }
 } catch {

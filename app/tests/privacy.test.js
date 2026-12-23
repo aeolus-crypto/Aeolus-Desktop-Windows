@@ -79,7 +79,7 @@ test('main process and page are wired to the privacy helpers', () => {
   assert.match(main, /privacy\.redact\(s\)/, 'main log() redacts');
   assert.match(main, /const text = privacy\.redact\(/, 'emailed log redacted');
   assert.match(main, /t\.length > 4096\) return false;/, 'copySensitive caps at 4 KB');
-  assert.match(main, /if \(match\(await clipboard\.readText\(\)\)\) clipboard\.clear\(\);/, 'clears the clipboard while it still holds the copy');
+  assert.match(main, /if \(match\(await clipboard\.readText\(\)\)\) await clipboard\.clear\(\);/, 'clears the clipboard while it still holds the copy');
   assert.match(main, /clearSensitiveClipboard\(\);\n/, 'clipboard cleared on quit');
   assert.match(main, /t = privacy\.isAddress\(t\.trim\(\)\) \? t\.trim\(\) : '';/, 'clipboard watch keeps addresses only');
   assert.match(main, /async function lockNow\(why\) \{\n  if \(!ctx\) return;\n  clipWatch\(false\); clearSensitiveClipboard\(\);/, 'main-side lock clears the clipboard');
@@ -100,4 +100,42 @@ test('clipboard reads in main.js are awaited (Electron returns promises)', () =>
   const reads = src.match(/.{0,24}\.readText\(/g) || [];
   assert.ok(reads.length >= 2);
   for (const r of reads) assert.match(r, /await \w+\.readText\($/);
+});
+
+test('a copied seed is cleared after 30 seconds, and only while it is still on the clipboard', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src/main/main.js'), 'utf8');
+  const code = main.slice(main.indexOf('const sensitiveClips'), main.indexOf('let clipHist'));
+  const buffer = () => ({
+    text: '',
+    async readText() { return this.text; },
+    async writeText(s) { this.text = s; },
+    clear() { this.text = ''; },
+  });
+  const clipboard = buffer();
+  const copySensitive = new Function('clipboard', 'log', code + 'return copySensitive;')(clipboard, () => {});
+  const settle = () => new Promise(setImmediate);
+
+  copySensitive({ text: 'seed words', kind: 'seed' });
+  t.mock.timers.tick(29_999); await settle();
+  assert.strictEqual(clipboard.text, 'seed words');
+  t.mock.timers.tick(1); await settle();
+  assert.strictEqual(clipboard.text, '');
+
+  copySensitive({ text: 'seed words', kind: 'seed' });
+  clipboard.text = 'something else';
+  t.mock.timers.tick(30_000); await settle();
+  assert.strictEqual(clipboard.text, 'something else');
+
+  copySensitive({ text: 'address', kind: 'addr' });
+  t.mock.timers.tick(59_999); await settle();
+  assert.strictEqual(clipboard.text, 'address');
+  t.mock.timers.tick(1); await settle();
+  assert.strictEqual(clipboard.text, '');
+
+  clipboard.writeText = (s) => { clipboard.text = s; };
+  assert.strictEqual(copySensitive({ text: 'address', kind: 'addr' }), true);
+  assert.strictEqual(clipboard.text, 'address');
+  clipboard.writeText = () => { throw new Error('busy'); };
+  assert.strictEqual(copySensitive({ text: 'address', kind: 'addr' }), true);
 });

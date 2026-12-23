@@ -16,7 +16,7 @@ function debugSwitchesGiven(app, argv = process.argv) {
 
 function install(app) {
   if (app.isPackaged && debugSwitchesGiven(app)) {
-    process.stderr.write('Aeolus Desktop: debugging switches are not allowed in release builds.\n');
+    process.stderr.write('Aeolus Wallet: debugging switches are not allowed in release builds.\n');
     app.exit(1);
     process.exit(1);
   }

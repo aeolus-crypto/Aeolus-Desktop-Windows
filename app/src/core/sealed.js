@@ -35,6 +35,14 @@ function writeAtomic(file, data) {
   }
 }
 
+/** The file and the temporary copies that a crash inside writeAtomic can leave behind. */
+function withTemps(file) {
+  const base = path.basename(file);
+  let names = [];
+  try { names = fs.readdirSync(path.dirname(file)); } catch (_) {}
+  return names.filter((n) => n === base || (n.startsWith(base + '.') && n.endsWith('.tmp'))).map((n) => path.join(path.dirname(file), n));
+}
+
 class Sealer {
   constructor(dir, platform) {
     this.dir = dir;
@@ -127,7 +135,7 @@ class SealedStore {
 
   clear() {
     this._data = {};
-    try { retryBusy(() => fs.rmSync(this.file, { force: true })); } catch (_) {}
+    for (const f of withTemps(this.file)) { try { retryBusy(() => fs.rmSync(f, { force: true })); } catch (_) {} }
     return true;
   }
 
@@ -138,4 +146,4 @@ class SealedStore {
   }
 }
 
-module.exports = { Sealer, SealedStore, writeAtomic, retryBusy };
+module.exports = { Sealer, SealedStore, writeAtomic, retryBusy, withTemps };

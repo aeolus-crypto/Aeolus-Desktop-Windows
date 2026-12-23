@@ -69,7 +69,6 @@ body.dsk-nav #app{left:var(--side-w)}
 .page{background:transparent !important}
 .page>.scroll,.page>.ph,.page>.sw-body,.page>div:not(.ph){max-width:880px;width:100%;margin-left:auto;margin-right:auto}
 #page-onboard>*,#page-setup-pin>*,#page-pin>*,#page-create>*,#page-import-seed>*{max-width:520px}
-#bnav{display:none !important}
 #page-home,#page-history,#page-settings,#page-node,#page-swap{padding-bottom:16px !important}
 .ph{padding-top:28px !important}
 .scroll{scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.16) transparent}

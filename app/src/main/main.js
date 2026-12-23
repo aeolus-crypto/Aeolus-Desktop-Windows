@@ -11,7 +11,7 @@ const { Sealer, SealedStore } = require('../core/sealed');
 const { NativeAuth } = require('../core/auth');
 const { Tor } = require('../core/tor');
 const { Gateway, SYNC_LIMITS } = require('../core/gateway');
-const { proxyPlan } = require('../core/netpolicy');
+const { proxyPlan, torModeReader } = require('../core/netpolicy');
 const { install: guardShell, pageFile } = require('./shellguard');
 const { Engine } = require('./engine');
 const { WalletPlugin } = require('./wallet');
@@ -20,6 +20,7 @@ const privacy = require('../core/privacy');
 
 app.setName('Aeolus Wallet');
 if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
+  // The name the app had in v1.0. Existing wallets are in this folder.
   app.setPath('userData', path.join(process.env.LOCALAPPDATA, 'Aeolus Desktop'));
   app.setAppUserModelId('com.aeolus.wallet.desktop');
 }
@@ -60,8 +61,9 @@ function setUp() {
   const auth = new NativeAuth(authStore, biometricOn);
   const tor = new Tor({ binary: platform.torBinary(), dataDir: platform.paths.tor, log, onChange: () => { if (ctx) applyProxy(); } });
   // Default 'off': Tor only runs when the user turns it on in Settings.
-  try { if (sget('tor_default_v2') !== true) { settings.set('tor_mode', 'off'); settings.set('tor_default_v2', true); } } catch (_) {}
-  const torMode = () => { const m = sget('tor_mode'); return m === 'onion' || m === 'all' ? m : 'off'; };
+  // settings.get and not sget: a file that can't be read for a moment must not count as "no choice made" and reset it.
+  try { if (settings.get('tor_default_v2') !== true) settings.update({ tor_mode: 'off', tor_default_v2: true }); } catch (e) { log('settings: ' + e.message); }
+  const torMode = torModeReader(settings);
   const pins = new SealedStore(sealer, 'pins');
   const vault = new SealedStore(sealer, 'vault');
   const secure = new SealedStore(sealer, 'web');
@@ -74,13 +76,14 @@ function setUp() {
     engine, gateway, tor, auth,
     vault,
     sealer,
+    page: secure,
     stores: [settings, authStore, pins, vault, secure],
     onWipe: () => wipeAll(),
     dataDir: platform.paths.data,
     emit: (e) => { if (win && !win.isDestroyed()) win.webContents.send('zw-event', e); },
     log,
   });
-  try { wallet.restoreHeld(secure); } catch (e) { log('restore after a PIN change: ' + e.message); }
+  try { wallet.restoreHeld(); } catch (e) { log('restore after a PIN change: ' + e.message); }
   ctx = { sget, platform, sealer, secure, settings, auth, tor, gateway, engine, wallet, torMode };
   if (keyringOk && torMode() === 'all') tor.start();
   platform.biometric.refresh().then(pushBio);
@@ -143,13 +146,13 @@ async function lockNow(why) {
 function showPaymentAlert(n) {
   if (!Notification.isSupported()) return;
   const body = n > 1 ? n + ' payments received' : 'Payment received';
-  const note = new Notification({ title: 'Aeolus Desktop', body, silent: false, icon: ICON });
+  const note = new Notification({ title: 'Aeolus Wallet', body, silent: false, icon: ICON });
   note.on('click', showWindow);
   note.show();
 }
 
 function showWindow() {
-  if (!win || win.isDestroyed()) { createWindow(); return; }
+  if (quitting || !win) return;
   if (win.isMinimized()) win.restore();
   win.show();
   win.focus();
@@ -178,14 +181,14 @@ function updateTray() {
     trayTimer = null;
     if (!tray) return;
     const status = trayStatus();
-    tray.setToolTip('Aeolus Desktop · ' + status);
+    tray.setToolTip('Aeolus Wallet · ' + status);
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Open Aeolus Desktop', click: showWindow },
+      { label: 'Open Aeolus Wallet', click: showWindow },
       { label: status, enabled: false },
       { type: 'separator' },
       { label: 'Lock now', enabled: !isLocked(), click: () => lockNow('tray') },
       { type: 'separator' },
-      { label: 'Quit Aeolus Desktop', click: quitApp },
+      { label: 'Quit Aeolus Wallet', click: quitApp },
     ]));
   }, 1000);
 }
@@ -224,9 +227,10 @@ const ZW_METHODS = {
   validateAddress: (w, a) => w.validateAddress(a),
   getReserveInfo: (w) => w.getReserveInfo(),
   enrollSendPin: (w, a) => {
+    const r = w.enrollSendPin(a);
     // The page saves the wallet right after this; Chromium would keep that in memory for seconds.
     setTimeout(() => { if (win && !win.isDestroyed()) win.webContents.session.flushStorageData(); }, 300);
-    return w.enrollSendPin(a);
+    return r;
   },
   authorizeSend: (w, a) => w.authorizeSend(a),
   prepareTxs: (w, a) => w.prepareTxs(a),
@@ -239,7 +243,7 @@ const ZW_METHODS = {
   rescanWallet: (w, a) => ctx.alerts.during(() => w.rescanWallet(a)),
   closeWallet: (w) => w.closeWallet(),
   wipe: (w) => wipeAll(),
-  holdSecrets: async (w, a) => w.holdSecrets(ctx.secure, ['pin8', 'pass'].includes(a.pinMode) ? a.pinMode : 'pin'),
+  holdSecrets: async (w, a) => w.holdSecrets(['pin8', 'pass'].includes(a.pinMode) ? a.pinMode : 'pin'),
   unlock: async (w, a) => {
     const r = await w.unlock(a);
     if (r && r.reason === 'wiped') pushBio();
@@ -310,7 +314,7 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
       }
       win.webContents.send('bio-prompt', { open: true, send });
       let r;
-      try { r = await ctx.platform.biometric.verify(send ? 'Confirm send' : 'Unlock Aeolus Desktop', win.getNativeWindowHandle()); }
+      try { r = await ctx.platform.biometric.verify(send ? 'Confirm send' : 'Unlock Aeolus Wallet', win.getNativeWindowHandle()); }
       finally { win.webContents.send('bio-prompt', { open: false }); }
       if (r === 'ok' && send) ctx.auth.armBioGrant();
       if (r === 'ok' && !send && !ctx.wallet.bioUnlock()) r = 'pin_required';
@@ -328,12 +332,7 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     case 'clipWatch': clipWatch(!!arg); return true;
     case 'clipCheck': return { swapped: privacy.clipSwapped(clipHist, String(arg || '')) };
     case 'clearWalletCache': await ctx.wallet.clearCache(); return true;
-    case 'emailDebugLog': {
-      const text = privacy.redact(String(arg || '').slice(-200_000));   // no addresses, txids, amounts or keys in mail
-      shell.openExternal('mailto:aeoluswallet@protonmail.com?subject=' + encodeURIComponent('Aeolus Desktop debug log') +
-        '&body=' + encodeURIComponent(text.slice(-1800)));
-      return true;
-    }
+    case 'emailDebugLog': return emailDebugLog(arg);
     case 'desktopInfo': return {
       platform: process.platform, version: app.getVersion(), engine: ctx.engine.version, keyring: ctx.platform.secureBackend(),
       torMode: ctx.torMode(), torBinary: !!ctx.platform.torBinary(), bgSync: ctx.sget('bg_sync') !== false,
@@ -359,12 +358,15 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     case 'quit': quitApp(); return true;
     case 'setTorMode': {
       const m = arg === 'all' || arg === 'off' ? arg : 'onion';
-      ctx.settings.set('tor_mode', m);
+      ctx.torMode.chosen(m);
+      let unsaved = null;
+      try { ctx.settings.set('tor_mode', m); } catch (err) { unsaved = err; log('Tor choice not saved: ' + err.message); }
       ctx.gateway.reset();
       if (m === 'all') ctx.tor.start();
       if (m === 'off') ctx.tor.stop();
       await applyProxy();
-      if (ctx.wallet.open && ctx.wallet.nodeUrl) { try { await ctx.wallet.setDaemon({ url: ctx.wallet.nodeUrl }); } catch (_) {} }
+      repointWallet();
+      if (unsaved) throw new Error('The Tor choice could not be saved. It is only active until you quit.');
       return m;
     }
     case 'nodeSecurity': return ctx.gateway.info();
@@ -373,7 +375,7 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
       const a = arg && typeof arg === 'object' ? arg : {};
       const r = ctx.gateway.trustKey(String(a.host || ''), Number(a.port), String(a.spki || ''));
       ctx.gateway.reset();
-      if (ctx.wallet.open && ctx.wallet.nodeUrl) { try { await ctx.wallet.setDaemon({ url: ctx.wallet.nodeUrl }); } catch (_) {} }
+      repointWallet();
       return r;
     }
     case 'forgetNodeKey': {
@@ -388,12 +390,32 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
   }
 });
 
+// Not awaited: wallet calls queue behind a running sync, which can take hours.
+function repointWallet() {
+  const w = ctx.wallet;
+  if (w.open && w.nodeUrl) w.setDaemon({}).catch((e) => log('node change: ' + e.message));
+}
+
+// A mail link holds about 2,000 characters (Windows refuses longer ones), so the log goes on the clipboard.
+async function emailDebugLog(arg) {
+  const text = privacy.redact(String(arg || '').slice(0, 1_000_000));   // no addresses, txids, amounts or keys in mail
+  const r = { copied: false, opened: false };
+  try { await clipboard.writeText(text); r.copied = true; } catch (e) { log('copy failed: ' + e.message); }
+  if (!r.copied) return r;
+  const body = 'The debug log is on your clipboard. Paste it here with ' + (process.platform === 'darwin' ? 'Cmd' : 'Ctrl') + '+V, then send this email.\n\n';
+  try {
+    await shell.openExternal('mailto:aeoluswallet@protonmail.com?subject=' + encodeURIComponent('Aeolus Wallet debug log') + '&body=' + encodeURIComponent(body));
+    r.opened = true;
+  } catch (e) { log('mail app: ' + e.message); }
+  return r;
+}
+
 const sensitiveClips = new Map();
 function copySensitive(arg) {
   const t = String((arg && typeof arg === 'object' ? arg.text : arg) || '');
   if (!t || t.length > 4096) return false;
   const ms = arg && arg.kind === 'seed' ? 30_000 : 60_000;
-  clipboard.writeText(t).catch((e) => log('copy failed: ' + e.message));
+  (async () => clipboard.writeText(t))().catch((e) => log('copy failed: ' + e.message));
   clearTimeout(sensitiveClips.get(t));
   sensitiveClips.set(t, setTimeout(() => clearSensitiveClipboard(t), ms));
   return true;
@@ -410,7 +432,7 @@ async function clearSensitiveClipboard(only) {
 }
 // Electron's clipboard reads are promises: compare the awaited text, never the return value.
 async function clearClipboardIf(match) {
-  try { if (match(await clipboard.readText())) clipboard.clear(); } catch (_) {}
+  try { if (match(await clipboard.readText())) await clipboard.clear(); } catch (_) {}
 }
 
 let clipHist = [], clipTimer = null, clipStop = null, clipGen = 0;
@@ -458,7 +480,7 @@ function createWindow() {
     const file = pageFile(WWW, req.url);
     return file ? net.fetch(file) : new Response('not found', { status: 404 });
   });
-  // Camera only (QR scanner); no microphone, no geolocation, no notifications from the page.
+  // The page gets the camera, for the QR scanner, and the clipboard.
   const clip = (perm, url) => (perm === 'clipboard-sanitized-write' || perm === 'clipboard-read') && /^app:\/\/aeolus(\/|$)/.test(url || '');
   ses.setPermissionRequestHandler((wc, perm, cb, details) => {
     const ok = clip(perm, details && details.requestingUrl) || perm === 'media' && details && (details.mediaTypes || []).every((t) => t === 'video') && /^app:\/\/aeolus\//.test(details.requestingUrl || '');
@@ -477,7 +499,7 @@ function createWindow() {
 
   win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 980, minHeight: 640,
-    title: 'Aeolus Desktop',
+    title: 'Aeolus Wallet',
     icon: ICON,
     backgroundColor: '#05070f',
     frame: false,
@@ -521,7 +543,10 @@ function createWindow() {
     if (input.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
     else if (input.key === 'Escape' && win.isFullScreen()) win.setFullScreen(false);
   });
-  win.on('enter-full-screen', () => win.webContents.send('win-state', 'full'));
+  win.on('enter-full-screen', () => {
+    win.webContents.send('win-state', 'full');
+    win.webContents.send('privacy', false);   // Windows sends this instead of 'restore' for a minimized full screen window
+  });
   win.on('leave-full-screen', () => win.webContents.send('win-state', 'normal'));
   win.on('minimize', () => {
     win.webContents.send('privacy', true);
@@ -537,7 +562,7 @@ function createWindow() {
     win.hide();
     if (!hideHintShown && Notification.isSupported()) {
       hideHintShown = true;
-      const n = new Notification({ title: 'Aeolus Desktop is still running', body: tray ? 'It keeps syncing in the background. Open or quit it from the tray icon.' : 'It keeps syncing in the background. Open it again from your app menu, or quit with Ctrl+Q.', icon: ICON, silent: true });
+      const n = new Notification({ title: 'Aeolus Wallet is still running', body: tray ? 'It keeps syncing in the background. Open or quit it from the tray icon.' : 'It keeps syncing in the background. Open it again from your app menu, or quit with Ctrl+Q.', icon: ICON, silent: true });
       n.on('click', showWindow);
       n.show();
     }
@@ -555,6 +580,7 @@ app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
   setUp();
   await applyProxy();
+  if (quitting) return;
   createWindow();
   createTray();
   powerMonitor.on('suspend', () => ctx.autoLock.request('suspend'));
@@ -562,13 +588,14 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', () => ctx.bg.kick(5_000));
 });
 
-app.on('second-instance', () => { if (win) showWindow(); });
+app.on('second-instance', showWindow);
 
-let shuttingDown = false;
+let shuttingDown = false, shutDown = false;
 app.on('before-quit', (e) => {
   quitting = true;
-  if (shuttingDown || !ctx) return;
-  e.preventDefault();
+  if (shutDown || !ctx) return;
+  e.preventDefault();   // also for a second Ctrl+Q, which would cut off the save
+  if (shuttingDown) return;
   shuttingDown = true;
   clipWatch(false);
   const clipCleared = clearSensitiveClipboard();
@@ -576,6 +603,6 @@ app.on('before-quit', (e) => {
   ctx.autoLock.stop();
   if (tray) { tray.destroy(); tray = null; }
   ctx.alerts.flush();
-  Promise.allSettled([clipCleared, ctx.wallet.shutdown()]).then(() => { ctx.engine.stop(); ctx.tor.stop(); app.quit(); });
+  Promise.allSettled([clipCleared, ctx.wallet.shutdown()]).then(() => { shutDown = true; ctx.engine.stop(); ctx.tor.stop(); app.quit(); });
 });
 app.on('window-all-closed', () => { if (quitting || !prefs().runInBackground) app.quit(); });

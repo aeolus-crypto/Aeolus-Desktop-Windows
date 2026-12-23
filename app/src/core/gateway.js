@@ -196,8 +196,7 @@ class Gateway {
           client.on('close', end); remote.on('close', end);
         }, (e) => {
           this.log('node ' + up.host + ': ' + e.message);
-          const prev = this.status.get(up.host);
-          if (!prev || prev.secure !== 'failed') this.status.set(up.host, { secure: 'failed', error: e.message, at: Date.now() });
+          this.status.set(up.host, { secure: 'failed', error: e.message, at: Date.now() });
           client.destroy();
         });
       });
@@ -220,6 +219,8 @@ class Gateway {
   }
 
   async post(url, body, timeoutMs = 12_000) {
+    const mode = this.getTorMode();
+    if (mode === 'all' || (mode === 'onion' && nodes.check(url).onion)) await this.tor.ready(60_000);   // Tor's start doesn't count towards the timeout
     const target = new URL(await this.dial(url));
     const c = nodes.check(url);
     return new Promise((resolve, reject) => {
@@ -250,8 +251,7 @@ class Gateway {
     });
   }
 
-  /** Drops every listener AND every open link (Tor mode changed, Tor went down): nothing keeps
-   *  flowing on the old route, e.g. a kept-alive direct link after switching to 'All traffic'. */
+  /** Closes every listener and open link, so nothing stays on the old route after a Tor change. */
   reset() {
     for (const { server, conns } of this.servers.values()) {
       try { server.close(); } catch (_) {}

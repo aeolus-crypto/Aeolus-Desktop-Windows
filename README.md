@@ -1,4 +1,4 @@
-# Aeolus Wallet Desktop (Windows) BETA
+# Aeolus Wallet for Windows, BETA
 
 A non-custodial Zephyr wallet for 64-bit Windows 10 (1809 or later) and Windows 11: PIN or passphrase unlock,
 Windows Hello, encrypted storage backed by Windows data protection (DPAPI), a fixed list of nodes over TLS,
@@ -17,8 +17,13 @@ and optional Tor.
    ```
 
 The first build compiles everything from source and takes a while. The installer is saved as
-`app\dist\Aeolus-Desktop-v1.0-Setup-x64.exe`. If the build stops with "Cannot create symbolic link", turn on
+`app\dist\Aeolus-Wallet-v1.1-Setup-x64.exe`. If the build stops with "Cannot create symbolic link", turn on
 Developer Mode in Windows Settings and run it again.
+
+On a Windows drive the engine is compiled in `~/.cache/aeolus-windows-build` inside WSL, because Git can't set
+file permissions there, and the result is copied back. The build downloads its packages over HTTPS and needs the
+`ca-certificates` package in WSL (`sudo apt install ca-certificates`). If a build with an older copy of this code
+failed, start again from a fresh copy.
 
 On Linux with Docker, `./windows/build_windows.sh` compiles only the engine and Tor, into `app/resources/bin-win/`.
 

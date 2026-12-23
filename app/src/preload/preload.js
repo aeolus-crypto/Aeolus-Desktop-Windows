@@ -55,8 +55,7 @@ contextBridge.exposeInMainWorld('Android', {
   sendBioSupported: () => !!bio.available,
   copySensitive: (t, kind) => { if (!t) return false; sh('copySensitive', { text: String(t), kind: kind === 'seed' ? 'seed' : 'addr' }); return true; },
   clearWalletCache: () => sh('clearWalletCache'),
-  emailDebugLog: (t) => { sh('emailDebugLog', String(t || '')); return true; },
-  updateBalances: () => {}, updateSyncStatus: () => {}, updateTransactions: () => {},
+  emailDebugLog: (t) => sh('emailDebugLog', String(t || '')),
 });
 contextBridge.exposeInMainWorld('AndroidSettings', { openAppSettings: () => {} });
 

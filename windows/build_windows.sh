@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cross-compiles aeolus-engine.exe and tor.exe for 64-bit Windows with MinGW-w64 in a pinned Ubuntu
 # container. Runs on Linux or WSL with Docker, git and curl.
-# BUILD_CA_BUNDLE=/path/ca.crt adds a CA for a TLS-intercepting proxy.
+# BUILD_CA_BUNDLE=/path/ca.crt replaces the system CA list, for a TLS-intercepting proxy.
 # Output: app/resources/bin-win/{aeolus-engine.exe,tor.exe,BUILDINFO}
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,6 +9,20 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="$ROOT/windows/work/sources"
 
 if [ "${1:-}" != "--inside" ]; then
+  export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"
+  # Git can't set file permissions on a Windows drive, so build in the Linux home folder and copy the result back.
+  if [[ "$ROOT" == /mnt/[a-z]/* || "$(stat -f -c %T "$ROOT")" == v9fs ]]; then
+    COPY="$HOME/.cache/aeolus-windows-build"
+    echo "Building in $COPY"
+    mkdir -p "$COPY"
+    tar -C "$ROOT" --exclude=./.git --exclude=./app --exclude=./windows/work --exclude=./zephyr-engine/work -cf - . | tar -C "$COPY" -xf -
+    bash "$COPY/windows/build_windows.sh"
+    mkdir -p "$ROOT/app/resources/bin-win"
+    cp "$COPY"/app/resources/bin-win/* "$ROOT/app/resources/bin-win/"
+    exit
+  fi
+  CA="${BUILD_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"
+  [ -f "$CA" ] || { echo "$CA is missing. Install it with: sudo apt install ca-certificates" >&2; exit 1; }
   mkdir -p "$SRC"
   fetch() {  # <file> <sha256> <urls>
     local FILE="$1" SHA="$2" URLS="$3" U
@@ -31,27 +45,21 @@ if [ "${1:-}" != "--inside" ]; then
   fetch "$TOR_FILE" "$TOR_SHA256" "$TOR_URLS"
   fetch "$ZLIB_FILE" "$ZLIB_SHA256" "$ZLIB_URLS"
   ZIOS_BACKPORTS=1 "$ROOT/zephyr-engine/scripts/setup_tree.sh"
-  SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"
-  CA_ARGS=()
-  [ -n "${BUILD_CA_BUNDLE:-}" ] && CA_ARGS=(-v "$BUILD_CA_BUNDLE:/etc/aeolus-build-ca.crt:ro" -e BUILD_CA=/etc/aeolus-build-ca.crt)
+  cp "$CA" "$ROOT/windows/work/ca.crt"
   exec docker run --rm --network host -e http_proxy -e https_proxy -e HTTP_PROXY -e HTTPS_PROXY -e no_proxy \
-    -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" "${CA_ARGS[@]}" ${EXTRA_DOCKER_ARGS:-} \
+    -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" ${EXTRA_DOCKER_ARGS:-} \
     -v "$ROOT:/src" -w /src "$WIN_BUILD_IMAGE" bash /src/windows/build_windows.sh --inside
 fi
 
 # From here on, inside the container.
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C TZ=UTC
 SRC=/src/windows/work/sources
-if [ -n "${BUILD_CA:-}" ]; then
-  SCHEME=https; echo "Acquire::https::CAInfo \"$BUILD_CA\";" > /etc/apt/apt.conf.d/99ca
-  export CURL_CA_BUNDLE="$BUILD_CA" GIT_SSL_CAINFO="$BUILD_CA"
-else
-  SCHEME=http
-fi
-S="$SCHEME://snapshot.ubuntu.com/ubuntu/$WIN_APT_SNAPSHOT"
+# The snapshot server needs HTTPS, and the bare image has no certificates of its own.
+echo 'Acquire::https::CAInfo "/src/windows/work/ca.crt";' > /etc/apt/apt.conf.d/99ca
+S="https://snapshot.ubuntu.com/ubuntu/$WIN_APT_SNAPSHOT"
 rm -f /etc/apt/sources.list.d/ubuntu.sources
 printf 'deb %s noble main universe\ndeb %s noble-updates main universe\ndeb %s noble-security main universe\n' "$S" "$S" "$S" > /etc/apt/sources.list
-apt-get update -qq
+apt-get update -qq --error-on=any
 apt-get install -y -qq --no-install-recommends build-essential cmake pkg-config git ca-certificates python3 \
   bzip2 xz-utils file autoconf automake libtool \
   mingw-w64 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 >/dev/null

@@ -124,6 +124,11 @@ test('windows hello: cancel, missing key, locked device and no hardware map to t
   assert.strictEqual(await c.p.biometric.enroll(), 'cancelled');
 });
 
+test('windows hello: the script has no timer callback, which would end PowerShell while the prompt is open', () => {
+  assert.doesNotMatch(win32.HELLO_PS, /Threading\.Timer/);
+  assert.strictEqual(win32.HELLO_PS.match(/ -Raise$|\) \$RT -Raise/gm).length, 3);
+});
+
 test('windows hello: a forged signature over the challenge fails', async () => {
   const good = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const bad = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -147,23 +152,23 @@ test('windows hello: a forged signature over the challenge fails', async () => {
   assert.strictEqual(await p.biometric.verify('unlock'), 'failed');
 });
 
-test('windows packaging: per-user NSIS installer named Aeolus Desktop v1.0', () => {
+test('windows packaging: per-user NSIS installer named Aeolus Wallet v1.1', () => {
   const pkg = require('../package.json');
   const b = pkg.build;
-  assert.strictEqual(b.productName, 'Aeolus Desktop');
+  assert.strictEqual(b.productName, 'Aeolus Wallet');
   assert.strictEqual(b.nsis.perMachine, false);
   assert.strictEqual(b.nsis.allowElevation, false);
   assert.strictEqual(b.nsis.deleteAppDataOnUninstall, false, 'uninstall must not delete the wallet');
-  assert.match(b.nsis.artifactName, /^Aeolus-Desktop-v1\.0-Setup-x64\.exe$/);
-  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Desktop v1.0');
+  assert.match(b.nsis.artifactName, /^Aeolus-Wallet-v1\.1-Setup-x64\.exe$/);
+  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Wallet v1.1');
   const from = b.win.extraResources.map((r) => r.from);
   assert.deepStrictEqual(from, ['resources/bin-win']);
   assert.deepStrictEqual(b.win.extraResources[0].filter.sort(), ['BUILDINFO', 'aeolus-engine.exe', 'tor.exe']);
   for (const k of ['runAsNode', 'enableNodeOptionsEnvironmentVariable', 'enableNodeCliInspectArguments']) assert.strictEqual(b.electronFuses[k], false, k);
   for (const k of ['enableEmbeddedAsarIntegrityValidation', 'onlyLoadAppFromAsar', 'enableCookieEncryption']) assert.strictEqual(b.electronFuses[k], true, k);
   const html = fs.readFileSync(path.join(__dirname, '..', 'www', 'index.html'), 'utf8');
-  assert.match(html, /Aeolus Desktop v1\.0/);
-  assert.ok(!/Aeolus Wallet/.test(html), 'old name still shown in the page');
+  assert.match(html, /Aeolus Wallet v1\.1/);
+  assert.ok(!/Aeolus Desktop/.test(html), 'old name still shown in the page');
 });
 
 const osw = require('../src/core/oswords');
@@ -186,9 +191,9 @@ test('windows page: Windows wording, no Linux instructions', () => {
 });
 
 const WIN = process.env.AEOLUS_WIN_DIR;
-test('windows binary: fuses read from Aeolus Desktop.exe', { skip: !WIN && 'set AEOLUS_WIN_DIR=<win-unpacked>' }, async () => {
+test('windows binary: fuses read from Aeolus Wallet.exe', { skip: !WIN && 'set AEOLUS_WIN_DIR=<win-unpacked>' }, async () => {
   const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
-  const w = await getCurrentFuseWire(path.join(WIN, 'Aeolus Desktop.exe'));
+  const w = await getCurrentFuseWire(path.join(WIN, 'Aeolus Wallet.exe'));
   const on = (o) => w[o] === 49;   // '1' enabled, '0' disabled
   assert.ok(!on(FuseV1Options.RunAsNode), 'RunAsNode');
   assert.ok(!on(FuseV1Options.EnableNodeOptionsEnvironmentVariable), 'NODE_OPTIONS');

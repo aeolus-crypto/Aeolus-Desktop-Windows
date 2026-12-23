@@ -1,7 +1,7 @@
 <#
   Signs the Windows release files on your own PC.
     powershell -ExecutionPolicy Bypass -File .\sign-aeolus-windows.ps1
-  Put it in a new folder with only Aeolus-Desktop-v1.0-Setup-x64.exe, Aeolus-Desktop-v1.0-win-x64.zip or both.
+  Put it in a new folder with only Aeolus-Wallet-v1.1-Setup-x64.exe, Aeolus-Wallet-v1.1-win-x64.zip or both.
   Needs Gpg4win. With a code-signing certificate, add
   -PfxFile C:\path\cert.pfx or -CertThumbprint <thumbprint>, and install signtool from the Windows SDK.
   The first run makes your GPG key. It stays in %APPDATA%\gnupg: back it up offline and never upload it.
@@ -25,9 +25,9 @@ function Run($exe) { & $exe @args; if ($LASTEXITCODE -ne 0) { throw "$exe failed
 # Windows PowerShell 5.1 stops on redirected stderr when the preference is Stop.
 function Test-Gpg { $ErrorActionPreference = 'Continue'; & $gpg @args *> $null; $LASTEXITCODE -eq 0 }
 
-$zip = Get-ChildItem -Filter 'Aeolus-Desktop-v1.0-win-x64.zip' | Select-Object -First 1
-$setup = Get-ChildItem -Filter 'Aeolus-Desktop-v1.0-Setup-x64.exe' | Select-Object -First 1
-if (-not $zip -and -not $setup) { throw 'Aeolus-Desktop-v1.0-Setup-x64.exe or Aeolus-Desktop-v1.0-win-x64.zip is not in this folder' }
+$zip = Get-ChildItem -Filter 'Aeolus-Wallet-v1.1-win-x64.zip' | Select-Object -First 1
+$setup = Get-ChildItem -Filter 'Aeolus-Wallet-v1.1-Setup-x64.exe' | Select-Object -First 1
+if (-not $zip -and -not $setup) { throw 'Aeolus-Wallet-v1.1-Setup-x64.exe or Aeolus-Wallet-v1.1-win-x64.zip is not in this folder' }
 
 if ($PfxFile -or $CertThumbprint) {
   $signtool = Find-Tool @('signtool') (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | ForEach-Object FullName)
@@ -36,12 +36,12 @@ if ($PfxFile -or $CertThumbprint) {
   if ($zip) {
     $work = Join-Path $env:TEMP ('aeolus-sign-' + [guid]::NewGuid())
     Expand-Archive $zip.FullName $work
-    $targets += @('Aeolus Desktop.exe', 'resources\bin\aeolus-engine.exe', 'resources\bin\tor.exe') | ForEach-Object { Join-Path $work $_ }
+    $targets += @('Aeolus Wallet.exe', 'resources\bin\aeolus-engine.exe', 'resources\bin\tor.exe') | ForEach-Object { Join-Path $work $_ }
   }
   if ($setup) { $targets += $setup.FullName }
   $how = if ($PfxFile) { @('/f', $PfxFile) } else { @('/sha1', $CertThumbprint) }
   foreach ($t in $targets) {
-    Run $signtool sign @how /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d 'Aeolus Desktop v1.0' $t
+    Run $signtool sign @how /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d 'Aeolus Wallet v1.1' $t
     Run $signtool verify /pa /q $t
   }
   if ($zip) {
