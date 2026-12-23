@@ -154,6 +154,8 @@ class WalletPlugin {
       const now = Date.now();
       if (now - this.lastProgress < 500 && e.height < e.endHeight) return;
       this.lastProgress = now;
+      // The core forgets a stop that arrives before its scan starts, so repeat it.
+      if (this.stopRequested) this.engine.call('stop_syncing').catch(() => {});
     }
     if (e.type === 'balancesChanged' && !V2.has(e.a3)) return;
     this.emit(e);

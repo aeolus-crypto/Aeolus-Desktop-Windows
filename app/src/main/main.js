@@ -136,6 +136,7 @@ function prefs() {
 async function lockNow(why) {
   if (!ctx) return;
   clipWatch(false); clearSensitiveClipboard();
+  ctx.platform.biometric.cancel();
   try { if (typeof ctx.wallet.lock === 'function') await ctx.wallet.lock(); } catch (e) { log('lock failed: ' + e.message); }
   if (win && !win.isDestroyed()) win.webContents.send('lock-now', String(why || ''));
   pageLocked = true;
@@ -246,6 +247,7 @@ const ZW_METHODS = {
   holdSecrets: async (w, a) => w.holdSecrets(['pin8', 'pass'].includes(a.pinMode) ? a.pinMode : 'pin'),
   unlock: async (w, a) => {
     const r = await w.unlock(a);
+    if (r && r.ok) ctx.platform.biometric.cancel();   // the PIN was typed while the prompt was open
     if (r && r.reason === 'wiped') pushBio();
     return r;
   },
@@ -583,8 +585,10 @@ app.whenReady().then(async () => {
   if (quitting) return;
   createWindow();
   createTray();
-  powerMonitor.on('suspend', () => ctx.autoLock.request('suspend'));
-  powerMonitor.on('lock-screen', () => ctx.autoLock.request('screen locked'));
+  // The finger that opens the screen lock must not also open the wallet.
+  const lockFor = (why) => { ctx.platform.biometric.cancel(); ctx.autoLock.request(why); };
+  powerMonitor.on('suspend', () => lockFor('suspend'));
+  powerMonitor.on('lock-screen', () => lockFor('screen locked'));
   powerMonitor.on('resume', () => ctx.bg.kick(5_000));
 });
 

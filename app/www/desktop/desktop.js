@@ -478,7 +478,7 @@
     D.lockState(l).catch(function () { _lastLockReport = null; });
   }
   function lockWiring() {
-    D.on && D.on('lock-now', function () { window._lockSeq = (window._lockSeq | 0) + 1; try { if (!pageLocked()) lockWallet(); } catch (e) {} reportLock(); });
+    D.on && D.on('lock-now', function () { window._lockSeq = (window._lockSeq | 0) + 1; try { if (!pageLocked()) lockWallet(); } catch (e) {} _bioAttemptedThisLock = true; reportLock(); });
     // Mouse use counts as activity for the idle auto-lock (the main process sees the keyboard itself).
     ['mousedown', 'mousemove', 'wheel', 'touchstart'].forEach(function (ev) {
       document.addEventListener(ev, function () {
