@@ -1,28 +1,21 @@
-name: Publish v1.1
+name: Update v1.1
 on:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency: release
 jobs:
-  check:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Stop if v1.1 is already published
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/v1.1")
-          [ "$code" = 404 ] || { echo "::error::The v1.1 release already exists, or GitHub could not be asked (HTTP $code)."; exit 1; }
   build:
-    needs: check
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/build.yml
-  publish:
+  update:
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -30,12 +23,13 @@ jobs:
           pattern: release-*
           path: files
           merge-multiple: true
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Checksums and description
         run: |
-          cd files
-          sha256sum *.exe *.zip > SHA256SUMS-Windows.txt
-          { cat ../.github/release-notes.md; echo '```'; cat SHA256SUMS-Windows.txt; echo '```'; cat ../.github/release-tip.md; } > ../notes.md
-          gh release create v1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title 'Aeolus Wallet for Windows v1.1 Beta' --notes-file ../notes.md *.exe *.zip SHA256SUMS-Windows.txt
+          (cd files && sha256sum *.exe *.zip > SHA256SUMS-Windows.txt)
+          gh release view v1.1 --json body -q .body > old.md
+          python3 .github/update_notes.py old.md files/SHA256SUMS-Windows.txt .github/release-update.md > notes.md
+          cat notes.md
+      - name: Replace the files on the v1.1 page
+        run: |
+          gh release upload v1.1 files/* --clobber
+          gh release edit v1.1 --notes-file notes.md
