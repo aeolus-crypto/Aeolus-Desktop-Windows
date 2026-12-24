@@ -1,6 +1,7 @@
 name: Build
 on:
   workflow_call:
+  workflow_dispatch:
   push:
     branches: [main]
     paths: ['.github/workflows/build.yml']
@@ -16,6 +17,20 @@ jobs:
         with:
           path: app/resources/bin-win
           key: engine-${{ hashFiles('engine/**', 'windows/**', 'zephyr-engine/**') }}
+      # The engine source has not changed since v1.1, so take the published engine instead of compiling it for an hour.
+      - name: Use the published v1.1 engine
+        run: |
+          test ! -f app/resources/bin-win/BUILDINFO || exit 0
+          [ "$(git rev-parse HEAD:engine HEAD:windows HEAD:zephyr-engine | sha256sum | cut -c1-64)" = 938a604b170aee7abb5832b8c426fa444cd012012b112db7bbe59967c812fd36 ] || exit 0
+          curl -fsSL -o /tmp/source.zip "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v1.1/Aeolus-Wallet-v1.1-Windows-source.zip" || exit 0
+          mkdir -p app/resources/bin-win
+          unzip -q -j /tmp/source.zip '*/app/resources/bin-win/*' -d app/resources/bin-win
+          cd app/resources/bin-win
+          sha256sum -c <<'SUMS' || rm -rf "$PWD"
+          eda158fa25b0b5ffc32242ba15a4e5a57ba613444d74f0982ad5b4df76df6244  BUILDINFO
+          4bd23b9399252d66e3f5edd0640ff79102e462ceb17d1a7b449ea17b74761233  aeolus-engine.exe
+          01a98db9756807289e501c21b3711ce28b306925ab92b6abec7908357d398aca  tor.exe
+          SUMS
       - run: test -f app/resources/bin-win/BUILDINFO || ./windows/build_windows.sh
       - run: cd app/resources/bin-win && grep '\./' BUILDINFO | sha256sum -c
       - name: Source with the compiled engine
