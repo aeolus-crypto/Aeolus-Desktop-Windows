@@ -152,22 +152,22 @@ test('windows hello: a forged signature over the challenge fails', async () => {
   assert.strictEqual(await p.biometric.verify('unlock'), 'failed');
 });
 
-test('windows packaging: per-user NSIS installer named Aeolus Wallet v1.1', () => {
+test('windows packaging: per-user NSIS installer named Aeolus Wallet v1.1.1', () => {
   const pkg = require('../package.json');
   const b = pkg.build;
   assert.strictEqual(b.productName, 'Aeolus Wallet');
   assert.strictEqual(b.nsis.perMachine, false);
   assert.strictEqual(b.nsis.allowElevation, false);
   assert.strictEqual(b.nsis.deleteAppDataOnUninstall, false, 'uninstall must not delete the wallet');
-  assert.match(b.nsis.artifactName, /^Aeolus-Wallet-v1\.1-Setup-x64\.exe$/);
-  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Wallet v1.1');
+  assert.match(b.nsis.artifactName, /^Aeolus-Wallet-v1\.1\.1-Setup-x64\.exe$/);
+  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Wallet v1.1.1');
   const from = b.win.extraResources.map((r) => r.from);
   assert.deepStrictEqual(from, ['resources/bin-win']);
   assert.deepStrictEqual(b.win.extraResources[0].filter.sort(), ['BUILDINFO', 'aeolus-engine.exe', 'tor.exe']);
   for (const k of ['runAsNode', 'enableNodeOptionsEnvironmentVariable', 'enableNodeCliInspectArguments']) assert.strictEqual(b.electronFuses[k], false, k);
   for (const k of ['enableEmbeddedAsarIntegrityValidation', 'onlyLoadAppFromAsar', 'enableCookieEncryption']) assert.strictEqual(b.electronFuses[k], true, k);
   const html = fs.readFileSync(path.join(__dirname, '..', 'www', 'index.html'), 'utf8');
-  assert.match(html, /Aeolus Wallet v1\.1/);
+  assert.match(html, /Aeolus Wallet v1\.1\.1/);
   assert.ok(!/Aeolus Desktop/.test(html), 'old name still shown in the page');
 });
 

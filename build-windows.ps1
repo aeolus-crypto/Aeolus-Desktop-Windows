@@ -6,7 +6,7 @@
 $ErrorActionPreference = 'Stop'
 $App = Join-Path $PSScriptRoot 'app'
 $Bin = Join-Path $App 'resources\bin-win'
-$Setup = Join-Path $App 'dist\Aeolus-Wallet-v1.1-Setup-x64.exe'
+$Setup = Join-Path $App 'dist\Aeolus-Wallet-v1.1.1-Setup-x64.exe'
 
 function Run($exe) { & $exe @args; if ($LASTEXITCODE -ne 0) { throw "$exe $($args -join ' ') failed (exit code $LASTEXITCODE)" } }
 function Test-Engine { (Test-Path (Join-Path $Bin 'aeolus-engine.exe')) -and (Test-Path (Join-Path $Bin 'tor.exe')) }

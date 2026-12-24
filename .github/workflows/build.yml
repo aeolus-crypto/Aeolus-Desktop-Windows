@@ -21,7 +21,7 @@ jobs:
       - name: Use the published v1.1 engine
         run: |
           test ! -f app/resources/bin-win/BUILDINFO || exit 0
-          [ "$(git rev-parse HEAD:engine HEAD:windows HEAD:zephyr-engine | sha256sum | cut -c1-64)" = 938a604b170aee7abb5832b8c426fa444cd012012b112db7bbe59967c812fd36 ] || exit 0
+          [ "$(git rev-parse HEAD:engine HEAD:windows HEAD:zephyr-engine | sha256sum | cut -c1-64)" = 7961db578cb451cc6e7e9b6b4175bc0535fe4adfc4b6ab567771739ca8f8ebbd ] || exit 0
           curl -fsSL -o /tmp/source.zip "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/v1.1/Aeolus-Wallet-v1.1-Windows-source.zip" || exit 0
           mkdir -p app/resources/bin-win
           unzip -q -j /tmp/source.zip '*/app/resources/bin-win/*' -d app/resources/bin-win
@@ -35,7 +35,7 @@ jobs:
       - run: cd app/resources/bin-win && grep '\./' BUILDINFO | sha256sum -c
       - name: Source with the compiled engine
         run: |
-          name=Aeolus-Wallet-v1.1-Windows-source
+          name=Aeolus-Wallet-v1.1.1-Windows-source
           mkdir -p out "stage/$name/app/resources"
           git archive HEAD | tar -xf - -C "stage/$name"
           cp -r app/resources/bin-win "stage/$name/app/resources/"

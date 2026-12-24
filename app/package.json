@@ -1,8 +1,8 @@
 {
   "name": "aeolus-wallet",
   "productName": "Aeolus Wallet",
-  "version": "1.1.0",
-  "description": "Aeolus Wallet v1.1: a non-custodial Zephyr wallet",
+  "version": "1.1.1",
+  "description": "Aeolus Wallet v1.1.1: a non-custodial Zephyr wallet",
   "main": "src/main/main.js",
   "license": "UNLICENSED",
   "private": true,
@@ -83,9 +83,9 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Aeolus Wallet",
-      "uninstallDisplayName": "Aeolus Wallet v1.1",
+      "uninstallDisplayName": "Aeolus Wallet v1.1.1",
       "deleteAppDataOnUninstall": false,
-      "artifactName": "Aeolus-Wallet-v1.1-Setup-x64.exe",
+      "artifactName": "Aeolus-Wallet-v1.1.1-Setup-x64.exe",
       "runAfterFinish": true
     }
   },

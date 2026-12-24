@@ -23,7 +23,7 @@ and optional Tor.
    ```
 
 The first build compiles everything from source and takes a while. The installer is saved as
-`app\dist\Aeolus-Wallet-v1.1-Setup-x64.exe`. If the build stops with "Cannot create symbolic link", turn on
+`app\dist\Aeolus-Wallet-v1.1.1-Setup-x64.exe`. If the build stops with "Cannot create symbolic link", turn on
 Developer Mode in Windows Settings and run it again.
 
 On a Windows drive the engine is compiled in `~/.cache/aeolus-windows-build` inside WSL, because Git can't set
