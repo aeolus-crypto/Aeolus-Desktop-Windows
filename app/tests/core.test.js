@@ -43,7 +43,8 @@ test('sealed store: encrypted at rest, bound to its name, survives reload', () =
   assert.strictEqual(new SealedStore(new Sealer(d, fakePlatform), 'vault').get('wallet_password'), 'super-secret-value');
   fs.copyFileSync(path.join(d, 'vault.bin'), path.join(d, 'other.bin'));
   assert.throws(() => new SealedStore(new Sealer(d, fakePlatform), 'other').get('x'));
-  assert.strictEqual(fs.statSync(path.join(d, 'vault.bin')).mode & 0o777, 0o600);
+  // Windows has no such file modes: there the file sits in the user's own profile folder.
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(path.join(d, 'vault.bin')).mode & 0o777, 0o600);
 });
 
 test('native send auth: enroll, authorize once, limiter', () => {

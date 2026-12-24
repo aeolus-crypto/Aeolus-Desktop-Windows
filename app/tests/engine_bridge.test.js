@@ -4,7 +4,13 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const childProcess = require('child_process');
+const { execFileSync, spawn } = childProcess;
+// Windows can't start a script through its #! line, so the fake engine is started with Node there.
+if (process.platform === 'win32') {
+  childProcess.spawn = (bin, args, opts) => (path.basename(bin) === 'fake-engine' && fs.existsSync(bin)
+    ? spawn(process.execPath, [bin, ...args], opts) : spawn(bin, args, opts));
+}
 const { Engine } = require('../src/main/engine');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'aeo-eng-'));

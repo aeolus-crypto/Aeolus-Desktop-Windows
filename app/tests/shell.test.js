@@ -20,7 +20,7 @@ function loadMain({ isPackaged, argv }) {
   const Module = require('module');
   const calls = { exit: [], sandbox: 0, handlers: {} };
   const app = {
-    isPackaged, setName() {}, requestSingleInstanceLock: () => true, quit() {},
+    isPackaged, setName() {}, setPath() {}, setAppUserModelId() {}, requestSingleInstanceLock: () => true, quit() {},
     exit: (c) => calls.exit.push(c), enableSandbox: () => { calls.sandbox++; },
     commandLine: { hasSwitch: (s) => argv.some((a) => a === '--' + s || a.startsWith('--' + s + '=')) },
     whenReady: () => new Promise(() => {}), on: (ev, fn) => { calls.handlers[ev] = fn; }, getPath: () => '/tmp',
