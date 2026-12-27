@@ -269,37 +269,67 @@ test('combine: no rescan and no second run meanwhile, and coins worth less than 
   assert.strictEqual((await make([5]).w.prepareCombine({ asset: 'ZRS' })).inputs, 0);
 });
 
-test('combine: sleep holds the run back, and a batch built across a sleep is built again and sent once', async () => {
-  const t = make(Array(10).fill(1000));
+test('combine: sleep holds the run back, and it goes on after waking up without sending anything twice', async () => {
+  const t = make(Array(600).fill(1000));
   let slept = false;
-  t.engine.hook = async (m) => {
-    if (m !== 'prepare_combine' || !t.w.combine.running || slept) return;
+  t.engine.hook = async (m) => {   // the Mac goes to sleep while the second batch is being built
+    if (m !== 'prepare_combine' || t.engine.relayed.length !== 1 || slept) return;
     slept = true;
-    t.w.combine.pause();
-    setTimeout(() => t.w.combine.resume(), 30);
+    t.w.combine.sleep(true);
   };
-  const r = await t.w.prepareCombine({ asset: 'ZRS' });
-  t.arm();
-  t.w.combine.pause();                    // asleep right after the PIN: the confirmed batch is dropped too
-  await t.w.startCombine({ token: r.token });
-  await new Promise((f) => setTimeout(f, 30));
-  assert.deepStrictEqual([t.engine.relayed.length, t.w.combine.running], [0, true]);
-  t.w.combine.resume();
-  const e = await t.finished;
+  await run(t);
+  await new Promise((r) => setTimeout(r, 60));
   assert.ok(slept);
-  assert.deepStrictEqual([e.state, e.sent, e.joined, t.engine.relayed.length], ['done', 1, 10, 1]);
-  assert.deepStrictEqual(t.engine.built, [10, 10, 10]);
+  assert.strictEqual(t.engine.relayed.length, 1);
+  assert.strictEqual(t.engine.prepared, null, 'the batch built before the sleep is dropped');
+  assert.ok(t.w.combine.running);
+  t.w.combine.sleep(false);
+  const e = await t.finished;
+  assert.deepStrictEqual([e.state, e.sent, e.joined], ['done', 5, 600]);
 });
 
-test('combine: Stop works while the computer sleeps', async () => {
-  const t = make(Array(10).fill(1000));
-  const r = await t.w.prepareCombine({ asset: 'ZRS' });
-  t.arm();
-  t.w.combine.pause();
-  await t.w.startCombine({ token: r.token });
-  t.w.stopCombine();
-  assert.strictEqual((await t.finished).state, 'stopped');
-  assert.strictEqual(t.engine.relayed.length, 0);
+test('combine: a network that is gone during sleep does not end the run', async () => {
+  const t = make(Array(600).fill(1000));
+  let down = false;
+  t.engine.hook = (m) => {
+    if (m !== 'prepare_combine') return;
+    if (t.engine.relayed.length === 1 && !down) { down = true; t.w.combine.sleep(true); }
+    if (t.w.combine.asleep) throw new Error('no connection to daemon');
+  };
+  await run(t);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.ok(down && t.w.combine.running);
+  t.w.combine.sleep(false);
+  assert.strictEqual((await t.finished).state, 'done');
+});
+
+test('combine: quitting while a batch is being built sends nothing more, one on its way is still saved', async () => {
+  for (const [at, sent] of [['prepare_combine', 1], ['relay_prepared', 2]]) {
+    const t = make(Array(600).fill(1000));
+    let quit, saves = 0;
+    t.engine.hook = (m) => {
+      if (m === 'get_data') saves++;
+      if (m === at && t.engine.relayed.length === 1 && !quit) { saves = 0; quit = t.w.shutdown(); }
+    };
+    await run(t);
+    const e = await t.finished;
+    await quit;
+    assert.deepStrictEqual([e.state, t.engine.relayed.length], ['stopped', sent], at);
+    assert.ok(saves > 0, at);
+    assert.strictEqual(e.sent, sent, at);
+  }
+});
+
+test('combine: the page opening the same wallet again after a failed sync does not end the run', async () => {
+  const t = make(Array(600).fill(1000));
+  t.w.selfTestPassed = true;
+  const call = t.engine.call.bind(t.engine);
+  t.engine.call = (m, p) => (m === 'info' ? Promise.resolve({ address: 'ZEPHYRme', viewKey: 'v', viewOnly: false }) : call(m, p));
+  await run(t);
+  const r = await t.w.openWallet({ config: { mnemonic: 'x', server: { uri: 'https://other' } }, expectAddress: 'ZEPHYRme' });
+  assert.deepStrictEqual([r.address, t.w.nodeUrl], ['ZEPHYRme', 'https://other']);
+  const e = await t.finished;
+  assert.deepStrictEqual([e.state, e.joined], ['done', 600]);
 });
 
 test('combine: locking with an expired send review open does not discard the batch that is being built', async () => {

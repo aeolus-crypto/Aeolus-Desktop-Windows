@@ -3560,8 +3560,7 @@ async function doBlockchainSync(){
             return;
           }
           console.error('[WORKER SYNC] Failed:', _emsg);
-          _walletOpen = !!_cmbRun;   // opening it again would end a running combine
-          _listenerRegistered = false; _connectedDaemonUrl = '';
+          _walletOpen = false; _listenerRegistered = false; _connectedDaemonUrl = '';
           _syncFailCount++;
           var cleanMsg = _formatWalletError(_emsg);
           if(_syncFailCount >= _MAX_SYNC_RETRIES){
@@ -3717,7 +3716,7 @@ async function _verifyPostRelayError(err, optTx, asset, amt, prep){
     var list = (meta && meta.list) || [];
     for(var i = 0; i < list.length; i++){
       var w = list[i];
-      if(!w || !w.out || !w.hash || w.failed) continue;
+      if(!w || !w.out || !w.hash || w.failed || w.out.self) continue;   // a combine, not this send
       var wAsset = w.out.asset === 'ZEPH' ? 'ZPH' : w.out.asset;
       if(wAsset !== asset) continue;
       var alreadyTracked = (W.transactions || []).some(function(t){ return t !== optTx && t.txid === w.hash; });

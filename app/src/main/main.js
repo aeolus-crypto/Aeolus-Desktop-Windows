@@ -608,12 +608,12 @@ app.whenReady().then(async () => {
   // The finger that opens the screen lock must not also open the wallet.
   const lockFor = (why) => { ctx.platform.biometric.cancel(); ctx.autoLock.request(why); };
   let wake = null;
-  powerMonitor.on('suspend', () => { clearTimeout(wake); ctx.wallet.combine.pause(); lockFor('suspend'); });
+  powerMonitor.on('suspend', () => { clearTimeout(wake); ctx.wallet.combine.sleep(true); lockFor('suspend'); });
   powerMonitor.on('lock-screen', () => lockFor('screen locked'));
   powerMonitor.on('resume', () => {
     ctx.bg.kick(5_000);
     clearTimeout(wake);
-    wake = setTimeout(() => ctx.wallet.combine.resume(), 5_000);   // the network needs a moment
+    wake = setTimeout(() => ctx.wallet.combine.sleep(false), 5_000);   // the network needs a moment
   });
 });
 

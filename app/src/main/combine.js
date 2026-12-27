@@ -38,7 +38,7 @@ class Combiner {
     this.sent = this.joined = this.failures = this.refusals = 0;
     this.fees = this.amount = 0n;
     this.hashes = [];
-    this.running = this.stopping = false;
+    this.running = this.stopping = this.sending = false;
   }
 
   /** Builds the next batch into `current`. False when there is nothing left to join. */
@@ -115,8 +115,7 @@ class Combine {
     this.retryMs = retryMs;
     this.waitMs = waitMs;
     this.run = null;
-    this.paused = false;
-    this.sleeps = 0;
+    this.asleep = false;
   }
 
   get running() { return !!(this.run && this.run.running); }
@@ -169,16 +168,18 @@ class Combine {
     return { ok: true };
   }
 
-  /** The computer goes to sleep: no batch is built or sent until resume(). One that is being sent can't be held back. */
-  pause() { this.paused = true; this.sleeps++; }
-  resume() { this.paused = false; }
-
   /** The wallet closes, is deleted or is replaced: nothing is sent after this. */
   close() {
     const c = this.run;
     this.run = null;
     if (c && c.running) this._end(c, 'stopped');
   }
+
+  /** The app quits: a batch that is on its way is still finished and saved, but no other is sent. */
+  quit() { if (this.run && this.run.sending) this.stop(); else this.close(); }
+
+  /** While the computer sleeps, or has only just woken up, nothing is sent. The run then goes on by itself. */
+  sleep(on) { this.asleep = on; }
 
   /** Drops a review that was not confirmed. True if there was one. */
   dropReview() {
@@ -200,35 +201,37 @@ class Combine {
     if (ms) setTimeout(go, ms); else go();
   }
 
+  /** Waits for the computer to wake up. The batch is built again then, on a fresh link and with the fee of that time. */
+  async _rest(c) {
+    if (c.current) { try { await this.w.engine.call('discard_prepared'); } catch (_) {} }
+    c.current = null;
+    c.failures = 1;
+    this._next(c, this.waitMs);
+  }
+
   /** Builds a batch unless one is ready, and sends it. */
   async _step(c) {
     const w = this.w;
     if (this.run !== c) return;
     if (!w.open || c.stopping) return this._end(c, 'stopped');
+    if (this.asleep) return this._rest(c);
     // The engine keeps one prepared transaction, so an open send review goes first.
     if (w.prepared && Date.now() - w.prepared.at < REVIEW_TTL) return this._next(c, this.waitMs);
-    w.prepared = null;   // expired; lock() would discard the batch in its place
-    if (this.paused) {
-      if (c.current) await w._clearPrepared();
-      return this._next(c, this.waitMs);
-    }
-    const sleeps = this.sleeps;
-    let sending = false, txs;
+    c.sending = false;
+    let txs;
     try {
       if (c.current || c.failures) await w._connect(w.nodeUrl);   // the link may be minutes old
       const ready = c.current || await c.build();
       if (this.run !== c) return;
       if (!ready) return this._end(c, 'done');
-      if (sleeps !== this.sleeps) {      // slept while it was built: the link may be dead, and a lost relay ends the run
-        await w._clearPrepared();
-        return this._next(c, this.waitMs);
-      }
-      sending = true;
+      if (this.asleep) return this._rest(c);
+      c.sending = true;
       txs = (await this._call('relay_prepared')).txs;
     } catch (e) {
       if (this.run !== c) return;
       const why = text(e);
-      if (sending) {
+      if (c.sending) {
+        c.sending = false;
         if (!isDecoyRefusal(e)) return this._end(c, 'unsure', why);   // it may be out: never try again
         try { c.smaller(c.current.inputs); } catch (f) { return this._end(c, 'error', text(f)); }
         w.log('combine: the node refused the batch, making smaller ones');
@@ -237,7 +240,7 @@ class Combine {
       if (c.current) { try { await w.engine.call('discard_prepared'); } catch (_) {} }
       c.current = null;
       if (this.run !== c) return;
-      if (e instanceof Final || c.stopping || ++c.failures > MAX_FAILURES) return this._end(c, 'error', why);
+      if (e instanceof Final || c.stopping || (++c.failures > MAX_FAILURES && !this.asleep)) return this._end(c, 'error', why);
       w.log('combine problem, trying again: ' + why);
       return this._next(c, this.retryMs * c.failures);
     }
@@ -245,6 +248,7 @@ class Combine {
     c.sentBatch(txs);
     try { await w._persist(); } catch (e) { w.log('combine: not saved yet: ' + text(e)); }
     if (this.run !== c) return;
+    c.sending = false;
     this._event(c, 'batch');
     this._next(c, this.waitMs);          // lets the page read the new balance first
   }

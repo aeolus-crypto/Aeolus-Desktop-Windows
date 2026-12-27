@@ -174,6 +174,14 @@ class WalletPlugin {
       await this._selfTest();
       if (!config) throw new Error('No wallet config');
       const password = this._vaultPassword();   // throws while a wrapped wallet has had no PIN this run
+      // The page opens the wallet again after a failed sync. Closing it here would end a combine.
+      if (this.combine.running && this.open) {
+        const info = await this.engine.call('info');
+        if (expectAddress && expectAddress === info.address && !info.viewOnly) {
+          await this._connect((config.server && config.server.uri) || this.nodeUrl);
+          return { address: info.address, viewKey: info.viewKey || '', viewOnly: false };
+        }
+      }
       await this._closeNow();
       this.wiped = false;
       const uri = (config.server && config.server.uri) || this.nodeUrl || 'https://node.lateo.dev:443';   // never open without a node
@@ -374,7 +382,8 @@ class WalletPlugin {
     this.auth.disarm();
     if (this.combine.dropReview() || this.prepared) {
       this.prepared = null;   // a prepared send can't be relayed any more; drop the engine's copy too
-      if (this.open) this.engine.call('discard_prepared').catch(() => {});
+      // a running combine keeps the batch it is building
+      if (this.open && !this.combine.running) this.engine.call('discard_prepared').catch(() => {});
     }
     for (const s of this.stores) { try { s.forget(); } catch (_) {} }
     if (this.sealer) this.sealer.forgetKey();
@@ -522,7 +531,7 @@ class WalletPlugin {
   async torStatus() { return { status: this.tor.status, progress: this.tor.progress }; }
 
   async shutdown() {
-    this.combine.stop();
+    this.combine.quit();
     this.stopSyncing();
     await Promise.race([this._serial(() => this._closeNow()), new Promise((r) => setTimeout(r, 4000))]);
     this._dropSession();
