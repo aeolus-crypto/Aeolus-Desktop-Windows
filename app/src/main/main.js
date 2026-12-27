@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const {
-  app, BrowserWindow, ipcMain, protocol, net, session, safeStorage, clipboard, Notification, shell, Menu, nativeImage, Tray, powerMonitor,
+  app, BrowserWindow, ipcMain, protocol, net, session, safeStorage, clipboard, Notification, shell, Menu, nativeImage, Tray, powerMonitor, powerSaveBlocker,
 } = require('electron');
 
 const platformLayer = require('../platform');
@@ -79,6 +79,10 @@ function setUp() {
     page: secure,
     stores: [settings, authStore, pins, vault, secure],
     onWipe: () => wipeAll(),
+    onCombine: (e) => {
+      ctx.alerts.markOwn(e.unsure ? e.hashes.concat(e.unsure) : e.hashes);   // no "Payment received" for these
+      keepAwake(e.state === 'start' || e.state === 'batch');
+    },
     dataDir: platform.paths.data,
     emit: (e) => { if (win && !win.isDestroyed()) win.webContents.send('zw-event', e); },
     log,
@@ -208,6 +212,14 @@ function fromOurPage(e) {
   return win && e.sender === win.webContents && f && f === win.webContents.mainFrame && /^app:\/\/aeolus\//.test(f.url);
 }
 
+// A combine can take an hour, so the computer doesn't go to sleep by itself meanwhile. The screen still does.
+let awakeId = null;
+function keepAwake(on) {
+  if (on === (awakeId !== null)) return;
+  if (on) awakeId = powerSaveBlocker.start('prevent-app-suspension');
+  else { powerSaveBlocker.stop(awakeId); awakeId = null; }
+}
+
 function flushPage() { if (win && !win.isDestroyed()) win.webContents.session.flushStorageData(); }
 
 const ZW_METHODS = {
@@ -237,8 +249,9 @@ const ZW_METHODS = {
   },
   authorizeSend: (w, a) => w.authorizeSend(a),
   prepareTxs: (w, a) => w.prepareTxs(a),
-  getCoins: (w) => w.getCoins(),
   prepareCombine: (w, a) => w.prepareCombine(a),
+  startCombine: (w, a) => w.startCombine(a),
+  stopCombine: (w) => w.stopCombine(),
   relayPrepared: async (w, a) => {
     const r = await w.relayPrepared(a);
     ctx.alerts.markOwn(((r && r.txs) || []).map((t) => t && t.hash));
@@ -594,9 +607,14 @@ app.whenReady().then(async () => {
   createTray();
   // The finger that opens the screen lock must not also open the wallet.
   const lockFor = (why) => { ctx.platform.biometric.cancel(); ctx.autoLock.request(why); };
-  powerMonitor.on('suspend', () => lockFor('suspend'));
+  let wake = null;
+  powerMonitor.on('suspend', () => { clearTimeout(wake); ctx.wallet.combine.pause(); lockFor('suspend'); });
   powerMonitor.on('lock-screen', () => lockFor('screen locked'));
-  powerMonitor.on('resume', () => ctx.bg.kick(5_000));
+  powerMonitor.on('resume', () => {
+    ctx.bg.kick(5_000);
+    clearTimeout(wake);
+    wake = setTimeout(() => ctx.wallet.combine.resume(), 5_000);   // the network needs a moment
+  });
 });
 
 app.on('second-instance', showWindow);
