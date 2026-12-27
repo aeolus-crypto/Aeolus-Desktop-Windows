@@ -10,22 +10,19 @@ permissions:
 jobs:
   engine:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
-          path: app/resources/bin-win
-          key: engine-${{ hashFiles('engine/**', 'windows/**', 'zephyr-engine/**') }}
-      - run: test -f app/resources/bin-win/BUILDINFO || ./windows/build_windows.sh
+          path: windows/work/engine-lib
+          key: engine-lib-${{ hashFiles('windows/engine-win.env', 'windows/fetch_engine.sh', 'windows/build_windows.sh') }}
+      - uses: actions/cache@v4
+        with:
+          path: windows/work/tor
+          key: tor-${{ hashFiles('windows/deps-win.env', 'windows/build_windows.sh') }}
+      - run: ./windows/build_windows.sh
       - run: cd app/resources/bin-win && grep '\./' BUILDINFO | sha256sum -c
-      - name: Source with the compiled engine
-        run: |
-          name=Aeolus-Wallet-v$(jq -r .version app/package.json)-Windows-source
-          mkdir -p out "stage/$name/app/resources"
-          git archive HEAD | tar -xf - -C "stage/$name"
-          cp -r app/resources/bin-win "stage/$name/app/resources/"
-          cd stage && zip -qrX "../out/$name.zip" "$name"
       - uses: actions/upload-artifact@v4
         with:
           name: engine
@@ -33,19 +30,17 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: release-source
-          path: out/*.zip
-          compression-level: 0
+          name: engine-test
+          path: windows/work/test
           if-no-files-found: error
 
-  installer:
+  engine-test:
     needs: engine
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
-        working-directory: app
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,26 +48,9 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: engine
-          path: app/resources/bin-win
-      - name: Build
-        working-directory: .
-        run: ./build-windows.ps1
-      - name: Test
+          name: engine-test
+          path: windows/work/test
+      - name: Test the engine library
         run: |
-          $env:AEOLUS_WIN_DIR = "$PWD\dist\win-unpacked"
-          npm.cmd test
-      - name: Install and start the engine
-        run: |
-          Start-Process -Wait -FilePath (Get-Item dist\*-Setup-x64.exe).FullName -ArgumentList '/S', '/currentuser'
-          $dir = "$env:LOCALAPPDATA\Programs\Aeolus Wallet"
-          if (-not (Test-Path "$dir\Aeolus Wallet.exe")) { throw 'The app was not installed' }
-          $out = '{"id":1,"m":"version"}' | & "$dir\resources\bin\aeolus-engine.exe"
-          $out
-          if (-not ($out -match '"id":1,"ok":true')) { throw 'The engine did not answer' }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-installer
-          path: app/dist/*-Setup-x64.exe
-          compression-level: 0
-          if-no-files-found: error
+          $env:AEOLUS_FFI_TEST = "$PWD\windows\work\test\ffi-lines.exe"
+          node --test windows/tests/engine-lib.test.js
