@@ -62,4 +62,4 @@ function upstream(url) {
   return { host: c.host, port: tlsPort, tls: true, onion: false };
 }
 
-module.exports = { NODES, HOSTS, TLS_PORTS, ONION, ONION_PORTS, TRUST, PINS, isOnion, check, upstream, trustPolicy, shippedPins };
+module.exports = { NODES, ONION, PINS, isOnion, check, upstream, trustPolicy, shippedPins };

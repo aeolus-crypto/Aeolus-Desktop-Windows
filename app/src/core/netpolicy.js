@@ -25,4 +25,4 @@ function torModeReader(settings) {
   return mode;
 }
 
-module.exports = { proxyPlan, torModeReader, DEAD };
+module.exports = { proxyPlan, torModeReader };

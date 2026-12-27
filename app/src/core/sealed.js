@@ -155,4 +155,4 @@ class SealedStore {
   }
 }
 
-module.exports = { Sealer, SealedStore, writeAtomic, retryBusy, withTemps };
+module.exports = { Sealer, SealedStore, writeAtomic, retryBusy };

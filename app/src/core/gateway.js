@@ -258,4 +258,4 @@ class Gateway {
 
 const SYNC_LIMITS = { idleMs: 300_000, dripMinBytes: 256, dripWindows: 30, maxReplyBytes: 1024 * 1024 * 1024 };
 
-module.exports = { Gateway, LIMITS, SYNC_LIMITS };
+module.exports = { Gateway, SYNC_LIMITS };

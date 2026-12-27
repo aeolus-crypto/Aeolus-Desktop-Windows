@@ -207,4 +207,4 @@ class AutoLock {
   stop() { clearInterval(this.timer); }
 }
 
-module.exports = { BackgroundSync, PaymentAlerts, AutoLock, QUIET_SPAN };
+module.exports = { BackgroundSync, PaymentAlerts, AutoLock };
