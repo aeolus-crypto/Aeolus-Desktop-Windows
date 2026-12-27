@@ -8,19 +8,24 @@ STAMP="$(cat "$ROOT/windows/engine-win.env" "$ROOT/windows/fetch_engine.sh" | sh
 if [ "$(cat "$WORK/engine-lib/.complete" 2>/dev/null)" = "$STAMP" ]; then exit 0; fi
 command -v rustup >/dev/null || { echo "rustup is missing. Install it from https://rustup.rs" >&2; exit 1; }
 
+# The server allows no git clone, only archives. The git tree hash proves that every file is that of the commit.
 source_at() {
-  local DIR="$WORK/loki/$1" URL="$2" TAG="$3" COMMIT="$4"
-  if [ "$(git -C "$DIR" rev-parse HEAD 2>/dev/null)" != "$COMMIT" ]; then
-    [ ! -e "$DIR" ] || { echo "$DIR is not at $COMMIT, move it away" >&2; exit 1; }
-    git -c advice.detachedHead=false clone -q --depth 1 --branch "$TAG" "$URL" "$DIR"
+  local DIR="$WORK/loki/$1" URL="$2" COMMIT="$3" TREE="$4" GOT
+  if [ ! -e "$DIR" ]; then
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 --connect-timeout 30 -o "$WORK/$1.tar.gz" "$URL/archive/$COMMIT.tar.gz"
+    mkdir "$DIR"
+    tar -xzf "$WORK/$1.tar.gz" -C "$DIR" --strip-components=1 --no-same-owner
+    git -C "$DIR" init -q
   fi
-  [ "$(git -C "$DIR" rev-parse HEAD)" = "$COMMIT" ] || { echo "$1 $TAG is not commit $COMMIT" >&2; exit 1; }
-  [ -z "$(git -C "$DIR" status --porcelain)" ] || { echo "$1 has local changes" >&2; exit 1; }
+  git -C "$DIR" -c core.autocrlf=false -c core.excludesFile=/dev/null add -Af
+  GOT="$(git -C "$DIR" write-tree)"
+  [ "$GOT" = "$TREE" ] || { echo "$1: the files are not those of commit $COMMIT (tree $GOT)" >&2; exit 1; }
+  echo "$1 $COMMIT, tree $GOT"
 }
 mkdir -p "$WORK/loki"
-source_at zephyr-wallet-ffi "$FFI_URL" "$FFI_TAG" "$FFI_COMMIT"
-source_at zephyr-wallet-rs "$WALLET_URL" "$WALLET_TAG" "$WALLET_COMMIT"
-source_at zephyr-rs "$ZEPHYR_URL" "$ZEPHYR_TAG" "$ZEPHYR_COMMIT"
+source_at zephyr-wallet-ffi "$FFI_URL" "$FFI_COMMIT" "$FFI_TREE"
+source_at zephyr-wallet-rs "$WALLET_URL" "$WALLET_COMMIT" "$WALLET_TREE"
+source_at zephyr-rs "$ZEPHYR_URL" "$ZEPHYR_COMMIT" "$ZEPHYR_TREE"
 
 export RUSTUP_HOME="$WORK/rustup" CARGO_HOME="$WORK/cargo"
 rustup toolchain install "$RUST_VERSION" --profile minimal --target "$RUST_TARGET" --no-self-update
