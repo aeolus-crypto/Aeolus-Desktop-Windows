@@ -112,22 +112,21 @@ jobs:
             Start-Process -Wait -FilePath $file -ArgumentList '/S', '/currentuser'
             if (-not (Test-Path "$dir\Aeolus Wallet.exe")) { throw 'The app was not installed' }
             (Get-Item "$dir\Aeolus Wallet.exe").VersionInfo.ProductVersion
-            State
-          }
-          function State {
-            Get-ChildItem -Recurse -Force "$env:LOCALAPPDATA\Aeolus Desktop" -ErrorAction SilentlyContinue | ForEach-Object { "$($_.LastWriteTime.ToString('HH:mm:ss.fff')) $($_.Length) $($_.FullName)" }
-            Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'aeolus|uninst|Au_' } | ForEach-Object { "$($_.CreationDate) $($_.ProcessId) from $($_.ParentProcessId): $($_.CommandLine)" }
           }
           $old = '1.3.2'
           $dir = "$env:LOCALAPPDATA\Programs\Aeolus Wallet"
-          $data = "$env:LOCALAPPDATA\Aeolus Desktop\zephyr"
+          $data = "$env:LOCALAPPDATA\Aeolus Desktop"
           gh release download "v$old" --repo $env:GITHUB_REPOSITORY --pattern '*-Setup-x64.exe' --dir "$env:RUNNER_TEMP\old"
           Install (Get-Item "$env:RUNNER_TEMP\old\*.exe").FullName
-          New-Item -ItemType Directory -Force $data | Out-Null
-          foreach ($f in 'keys.bin', 'cache.bin') { Set-Content -NoNewline "$data\$f" 'old wallet' }
-          State
+          $files = 'zephyr\keys.bin', 'zephyr\cache.bin', 'secure\vault.bin' | ForEach-Object { "$data\$_" }
+          foreach ($f in $files) {
+            [IO.Directory]::CreateDirectory((Split-Path $f)) | Out-Null
+            [IO.File]::WriteAllText($f, "old $f")
+          }
+          function Test-Files { foreach ($f in $files) { if ([IO.File]::ReadAllText($f) -ne "old $f") { throw "$f was changed" } } }
+          Test-Files
           Install (Get-Item dist\*-Setup-x64.exe).FullName
-          foreach ($f in 'keys.bin', 'cache.bin') { if ((Get-Content -Raw "$data\$f") -ne 'old wallet') { throw "$f was changed" } }
+          Test-Files
           $v = (Get-Content -Raw package.json | ConvertFrom-Json).version
           if (-not (Get-Item "$dir\Aeolus Wallet.exe").VersionInfo.ProductVersion.StartsWith($v)) { throw 'The old version is still installed' }
           $env:AEOLUS_WIN_DIR = $dir
