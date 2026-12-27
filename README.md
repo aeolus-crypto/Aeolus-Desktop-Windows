@@ -16,6 +16,7 @@ and optional Tor.
    and [Git](https://git-scm.com).
 2. Install WSL with `wsl --install`, then [Docker Desktop](https://www.docker.com/products/docker-desktop/)
    with WSL integration on. They compile the wallet engine and Tor.
+   In WSL, install [rustup](https://rustup.rs).
 3. Clone this repository, open PowerShell in it and run:
 
    ```powershell
@@ -23,7 +24,7 @@ and optional Tor.
    ```
 
 The first build compiles everything from source and takes a while. The installer is saved as
-`app\dist\Aeolus-Wallet-v1.3.2-Setup-x64.exe`. If the build stops with "Cannot create symbolic link", turn on
+`app\dist\Aeolus-Wallet-v1.4.0-Setup-x64.exe`. If the build stops with "Cannot create symbolic link", turn on
 Developer Mode in Windows Settings and run it again.
 
 On a Windows drive the engine is compiled in `~/.cache/aeolus-windows-build` inside WSL, because Git can't set
@@ -45,8 +46,8 @@ To run from source after a build: `cd app`, then `npm start`.
 | Folder | What it is |
 |---|---|
 | `app/` | The Electron app, its tests and packaging |
-| `engine/` | `aeolus-engine`, the wallet process the app talks to |
-| `zephyr-engine/` | Pinned Zephyr sources and patches |
-| `windows/` | Build script for the engine and Tor, and the release signing script |
+| `engine/` | `aeolus-engine`, the helper process that holds the keys. It links zephyr-wallet-ffi, built from the commits in `windows/engine-win.env` |
+| `windows/` | Build scripts for the engine and Tor, and the release signing script |
 
-Run the tests with `cd app`, `npm ci` and `npm test`.
+Run the tests with `cd app`, `npm ci` and `npm test`. `app/tests/real` runs the app's main process with the real engine
+on a private stagenet, see the Build workflow. Its helper is built with `-DAEOLUS_TEST_STAGENET=ON`, which a release never has.

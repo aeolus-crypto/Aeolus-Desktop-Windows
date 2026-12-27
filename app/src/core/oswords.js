@@ -22,7 +22,7 @@
     return text
       .replace('Fingerprints changed on this phone', 'Windows Hello was changed on this PC')
       .replace('check your keyring and try again', 'sign out of Windows and back in, then try again')
-      .replace(/(your |the )?fingerprint/gi, 'Windows Hello');
+      .replace(/(your |the |a )?fingerprint/gi, 'Windows Hello');
   }
 
   return { keysProtected: keysProtected, words: words, say: say };

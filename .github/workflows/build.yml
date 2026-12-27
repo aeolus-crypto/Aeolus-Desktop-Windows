@@ -11,6 +11,8 @@ jobs:
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      AEOLUS_BUILD_TESTS: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -22,7 +24,15 @@ jobs:
           path: windows/work/tor
           key: tor-${{ hashFiles('windows/deps-win.env', 'windows/build_windows.sh') }}
       - run: ./windows/build_windows.sh
+        timeout-minutes: 80
       - run: cd app/resources/bin-win && grep '\./' BUILDINFO | sha256sum -c
+      - name: Source with the compiled engine
+        run: |
+          name=Aeolus-Wallet-v$(jq -r .version app/package.json)-Windows-source
+          mkdir -p out "stage/$name/app/resources"
+          git archive HEAD | tar -xf - -C "stage/$name"
+          cp -r app/resources/bin-win "stage/$name/app/resources/"
+          cd stage && zip -qrX "../out/$name.zip" "$name"
       - uses: actions/upload-artifact@v4
         with:
           name: engine
@@ -30,14 +40,20 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: engine-test
+          name: test-programs
           path: windows/work/test
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-source
+          path: out/*.zip
+          compression-level: 0
           if-no-files-found: error
 
   engine-test:
     needs: engine
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     defaults:
       run:
         shell: pwsh
@@ -48,9 +64,72 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: engine-test
+          name: test-programs
           path: windows/work/test
-      - name: Test the engine library
+      - name: Engine library
+        timeout-minutes: 5
         run: |
           $env:AEOLUS_FFI_TEST = "$PWD\windows\work\test\ffi-lines.exe"
           node --test windows/tests/engine-lib.test.js
+      - name: Wallet with the real engine on a private stagenet
+        timeout-minutes: 30
+        run: |
+          $env:ZEPHYRD_RS_BIN = "$PWD\windows\work\test\zephyrd-rs.exe"
+          $env:AEOLUS_TEST_ENGINE = "$PWD\windows\work\test\aeolus-engine-stagenet.exe"
+          node --test --test-force-exit --test-reporter=spec app/tests/real/stagenet.test.js
+
+  installer:
+    needs: engine
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine
+          path: app/resources/bin-win
+      - name: Build
+        working-directory: .
+        run: ./build-windows.ps1
+      - name: Test
+        timeout-minutes: 20
+        run: |
+          $env:AEOLUS_WIN_DIR = "$PWD\dist\win-unpacked"
+          npm.cmd test
+      - name: Install over a version with the old engine and test the installed one
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          function Install($file) {
+            Start-Process -Wait -FilePath $file -ArgumentList '/S', '/currentuser'
+            if (-not (Test-Path "$dir\Aeolus Wallet.exe")) { throw 'The app was not installed' }
+            (Get-Item "$dir\Aeolus Wallet.exe").VersionInfo.ProductVersion
+          }
+          $old = '1.3.2'
+          $dir = "$env:LOCALAPPDATA\Programs\Aeolus Wallet"
+          $data = "$env:LOCALAPPDATA\Aeolus Desktop\zephyr"
+          gh release download "v$old" --repo $env:GITHUB_REPOSITORY --pattern '*-Setup-x64.exe' --dir "$env:RUNNER_TEMP\old"
+          Install (Get-Item "$env:RUNNER_TEMP\old\*.exe").FullName
+          New-Item -ItemType Directory -Force $data | Out-Null
+          foreach ($f in 'keys.bin', 'cache.bin') { Set-Content -NoNewline "$data\$f" 'old wallet' }
+          Install (Get-Item dist\*-Setup-x64.exe).FullName
+          foreach ($f in 'keys.bin', 'cache.bin') { if ((Get-Content -Raw "$data\$f") -ne 'old wallet') { throw "$f was changed" } }
+          $v = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if (-not (Get-Item "$dir\Aeolus Wallet.exe").VersionInfo.ProductVersion.StartsWith($v)) { throw 'The old version is still installed' }
+          $env:AEOLUS_WIN_DIR = $dir
+          node --test --test-force-exit --test-name-pattern='^windows binary' tests/windows.test.js
+          if ($LASTEXITCODE -ne 0) { throw 'The installed app failed its tests' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-installer
+          path: app/dist/*-Setup-x64.exe
+          compression-level: 0
+          if-no-files-found: error

@@ -38,7 +38,7 @@ if [ "${1:-}" != "--inside" ]; then
   bash "$ROOT/windows/fetch_engine.sh"
   cp "$CA" "$ROOT/windows/work/ca.crt"
   exec docker run --rm --network host -e http_proxy -e https_proxy -e HTTP_PROXY -e HTTPS_PROXY -e no_proxy \
-    -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" ${EXTRA_DOCKER_ARGS:-} \
+    -e SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH" -e AEOLUS_BUILD_TESTS ${EXTRA_DOCKER_ARGS:-} \
     -v "$ROOT:/src" -w /src "$WIN_BUILD_IMAGE" bash /src/windows/build_windows.sh --inside
 fi
 
@@ -89,25 +89,47 @@ if [ ! -f "$STAMP" ] && [ ! -f "/src/windows/work/tor/$(basename "$STAMP")" ]; t
 fi
 
 LIB=/src/windows/work/engine-lib
-ENGINE_STAMP="$(cat /src/windows/engine-win.env /src/windows/fetch_engine.sh | sha256sum | cut -c1-16)"
+ENGINE_STAMP="$( (cat /src/windows/engine-win.env /src/windows/fetch_engine.sh; echo "${AEOLUS_BUILD_TESTS:-}") | sha256sum | cut -c1-16)"
 if [ "$(cat $LIB/.complete 2>/dev/null)" != "$ENGINE_STAMP" ]; then
   echo "== engine library"
   export RUSTUP_HOME=/src/windows/work/rustup CARGO_HOME=/src/windows/work/cargo
   RUST="$RUSTUP_HOME/toolchains/$RUST_VERSION-x86_64-unknown-linux-gnu/bin"
+  export RUSTFLAGS="--remap-path-prefix=/src/windows/work=. --remap-path-prefix=/tmp=tmp" CARGO_TARGET_DIR=/tmp/engine-target
   (cd /src/windows/work/loki/zephyr-wallet-ffi &&
-    PATH="$RUST:$PATH" CARGO_TARGET_DIR=/tmp/engine-target \
-    RUSTFLAGS="--remap-path-prefix=/src/windows/work=. --remap-path-prefix=/tmp=tmp" CFLAGS="$MAP" \
+    PATH="$RUST:$PATH" CFLAGS="$MAP" \
     cargo build --release --locked --offline --no-default-features -p zephyr-wallet-ffi --target "$RUST_TARGET")
   mkdir -p "$LIB"; rm -f "$LIB/.complete"
-  cp "/tmp/engine-target/$RUST_TARGET/release/libzephyr_wallet_ffi.a" /src/windows/work/loki/zephyr-wallet-ffi/include/zephyr_wallet_ffi.h "$LIB/"
+  cp "/tmp/engine-target/$RUST_TARGET/release/libzephyr_wallet_ffi.a" "$LIB/"
+  cmp /src/windows/work/loki/zephyr-wallet-ffi/include/zephyr_wallet_ffi.h /src/engine/third_party/zephyr_wallet_ffi.h
+  if [ -n "${AEOLUS_BUILD_TESTS:-}" ]; then
+    # a private test chain, no proof of work
+    (cd /src/windows/work/loki/zephyr-rs && PATH="$RUST:$PATH" CFLAGS="$MAP" \
+      cargo build --release --locked --offline --no-default-features --features std -p zephyr-node --target "$RUST_TARGET")
+    cp "/tmp/engine-target/$RUST_TARGET/release/zephyrd-rs.exe" "$LIB/"
+  fi
   "$RUST/rustc" --version > "$LIB/rustc"
   echo "$ENGINE_STAMP" > "$LIB/.complete"
 fi
-WINLIBS="-lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lbcrypt -ladvapi32 -lcrypt32"
-LINK="-static -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va"
-echo "== engine test program"
-mkdir -p /src/windows/work/test
-$H-gcc -O2 -Wall -Werror $MAP -I$LIB /src/windows/tests/ffi_lines.c $LIB/libzephyr_wallet_ffi.a $LINK $WINLIBS -o /src/windows/work/test/ffi-lines.exe
+helper() {   # <build folder> [cmake options]
+  local B="$1"; shift
+  cmake -S /src/engine -B "$B" -DCMAKE_TOOLCHAIN_FILE=$TC -DCMAKE_BUILD_TYPE=Release -DZEPHYR_FFI_LIB="$LIB/libzephyr_wallet_ffi.a" \
+    -DCMAKE_CXX_FLAGS="$MAP" "$@" >/dev/null
+  cmake --build "$B" -j$NP
+}
+echo "== aeolus-engine.exe"
+EB=/tmp/engine-build
+helper $EB
+
+if [ -n "${AEOLUS_BUILD_TESTS:-}" ]; then
+  echo "== test programs"
+  T=/src/windows/work/test
+  mkdir -p "$T"
+  helper /tmp/engine-stagenet -DAEOLUS_TEST_STAGENET=ON
+  cp /tmp/engine-stagenet/aeolus-engine.exe "$T/aeolus-engine-stagenet.exe"
+  cp "$LIB/zephyrd-rs.exe" "$T/"
+  $H-gcc -O2 -Wall -Werror $MAP -I/src/engine/third_party /src/windows/tests/ffi_lines.c $LIB/libzephyr_wallet_ffi.a -static -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va \
+    -lkernel32 -lntdll -luserenv -lws2_32 -ldbghelp -lbcrypt -ladvapi32 -lcrypt32 -o "$T/ffi-lines.exe"
+fi
 
 TOR_OUT=/src/windows/work/tor
 TOR_STAMP="$(basename "$STAMP")"
@@ -124,9 +146,10 @@ if [ ! -f "$TOR_OUT/$TOR_STAMP" ]; then
 fi
 
 BIN=/src/app/resources/bin-win; rm -rf $BIN; mkdir -p $BIN
+install -m 0755 $EB/aeolus-engine.exe $BIN/aeolus-engine.exe; $H-strip --strip-all $BIN/aeolus-engine.exe
 install -m 0755 $TOR_OUT/tor.exe $BIN/tor.exe; $H-strip --strip-all $BIN/tor.exe
 for B in $BIN/*.exe; do
-  BAD=$($H-objdump -p $B | awk '/DLL Name:/{print tolower($3)}' | grep -Ev '^(kernel32|user32|advapi32|ws2_32|mswsock|iphlpapi|crypt32|bcrypt|shell32|ole32|oleaut32|shlwapi|msvcrt|ucrtbase|api-ms-win-.*|gdi32|rpcrt4|userenv|psapi|secur32|dnsapi|ntdll|setupapi|hid|wer)\.dll$' || true)
+  BAD=$($H-objdump -p $B | awk '/DLL Name:/{print tolower($3)}' | grep -Ev '^(kernel32|user32|advapi32|ws2_32|mswsock|iphlpapi|crypt32|bcrypt|bcryptprimitives|shell32|ole32|oleaut32|shlwapi|msvcrt|ucrtbase|api-ms-win-.*|gdi32|rpcrt4|userenv|psapi|secur32|dnsapi|ntdll|setupapi|hid|wer)\.dll$' || true)
   [ -z "$BAD" ] || { echo "ERROR: $B imports non-system DLLs: $BAD" >&2; exit 1; }
 done
 {
@@ -138,7 +161,7 @@ done
   (cd $BIN && find . -type f ! -name BUILDINFO | LC_ALL=C sort | xargs sha256sum)
 } > $BIN/BUILDINFO
 touch -h -d "@$SOURCE_DATE_EPOCH" $BIN/* $BIN
-chown -R "$(stat -c %u:%g /src)" $BIN $P /src/windows/work 2>/dev/null || true
+chown -R "$(stat -c %u:%g /src)" $BIN /src/windows/work 2>/dev/null || true
 echo "== imports:"; for B in $BIN/*.exe; do echo "$B: $($H-objdump -p $B | awk '/DLL Name:/{printf "%s ", $3}')"; done
 echo "== PE security flags:"; for B in $BIN/*.exe; do echo "$B: $($H-objdump -p $B | grep -E '^DllCharacteristics' )"; done
 cat $BIN/BUILDINFO

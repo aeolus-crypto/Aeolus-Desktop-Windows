@@ -89,10 +89,10 @@ function setUp() {
   ctx = { sget, platform, sealer, secure, settings, auth, tor, gateway, engine, wallet, torMode };
   if (keyringOk && torMode() === 'all') tor.start();
   platform.biometric.refresh().then(pushBio);
-  setUpBackground(sget, sealer, engine, wallet);
+  setUpBackground(sget, sealer, wallet);
 }
 
-function setUpBackground(sget, sealer, engine, wallet) {
+function setUpBackground(sget, sealer, wallet) {
   const alertStore = new SealedStore(sealer, 'alerts');
   if (Array.isArray(wallet.stores)) wallet.stores.push(alertStore);
   const alerts = new PaymentAlerts({
@@ -111,7 +111,7 @@ function setUpBackground(sget, sealer, engine, wallet) {
     log,
     onStatus: updateTray,
   });
-  engine.on('wallet', (e) => { alerts.onEvent(e); bg.noteProgress(e); });
+  wallet.onEvent = (e, quiet) => { alerts.onEvent(e, quiet); bg.noteProgress(e); };
   const autoLock = new AutoLock({ idleMinutes: () => prefs().lockIdleMin, isLocked, lock: (why) => lockNow(why), log });
   Object.assign(ctx, { alerts, bg, autoLock });
 }
@@ -223,7 +223,7 @@ const ZW_METHODS = {
   open: async (w, a) => {
     const restore = !w.hasWallet;
     if (restore) ctx.alerts.restoring = true;
-    try { return await w.openWallet(a); } catch (e) { if (restore) ctx.alerts.restoring = false; throw e; }
+    try { return await w.openWallet(a); } catch (e) { if (restore) ctx.alerts.restoring = false; throw e; } finally { pushBio(); }
   },
   setDaemon: (w, a) => w.setDaemon(a),
   setListener: (w) => w.setListener(),
@@ -300,7 +300,7 @@ ipcMain.handle('ss', async (e, op, key, value) => {
 
 function bioState() {
   const a = ctx.platform.biometric.available();
-  return { available: a, enabled: a && ctx.sget('bio_enabled') === true, name: ctx.platform.biometric.name };
+  return { available: a, enabled: a && ctx.sget('bio_enabled') === true, name: ctx.platform.biometric.name, setup: ctx.wallet.needsPin };
 }
 function pushBio() { if (win && !win.isDestroyed()) win.webContents.send('bio-state', bioState()); }
 
@@ -320,7 +320,7 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     }
     case 'showBiometricPrompt': {
       const send = arg === 'send';
-      if (!send && !ctx.wallet.sessionReady) {
+      if (!send && (!ctx.wallet.sessionReady || ctx.wallet.needsPin)) {
         win.webContents.executeJavaScript("try{window._onBioResult(false,'pin_required')}catch(e){}");
         return 'pin_required';
       }
@@ -343,7 +343,7 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     }
     case 'clipWatch': clipWatch(!!arg); return true;
     case 'clipCheck': return { swapped: privacy.clipSwapped(clipHist, String(arg || '')) };
-    case 'clearWalletCache': await ctx.wallet.clearCache(); return true;
+    case 'clearWalletCache': await ctx.wallet.clearCache(); pushBio(); return true;
     case 'emailDebugLog': return emailDebugLog(arg);
     case 'desktopInfo': return {
       platform: process.platform, version: app.getVersion(), engine: ctx.engine.version, keyring: ctx.platform.secureBackend(), keyLost: ctx.sealer.unreadable,

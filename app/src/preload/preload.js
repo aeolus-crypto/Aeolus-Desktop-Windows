@@ -52,6 +52,7 @@ contextBridge.exposeInMainWorld('Android', {
   setBiometricEnabled: (on) => { sh('setBiometricEnabled', !!on); },
   showBiometricPrompt: (p) => { sh('showBiometricPrompt', p === 'send' ? 'send' : 'unlock'); },
   sendBioSupported: () => !!bio.available,
+  needsPinUnlock: () => !!bio.setup,
   copySensitive: (t, kind) => { if (!t) return false; sh('copySensitive', { text: String(t), kind: kind === 'seed' ? 'seed' : 'addr' }); return true; },
   clearWalletCache: () => sh('clearWalletCache'),
   emailDebugLog: (t) => sh('emailDebugLog', String(t || '')),

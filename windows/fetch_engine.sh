@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/windows/engine-win.env"
 WORK="$ROOT/windows/work"
-STAMP="$(cat "$ROOT/windows/engine-win.env" "$ROOT/windows/fetch_engine.sh" | sha256sum | cut -c1-16)"
+STAMP="$( (cat "$ROOT/windows/engine-win.env" "$ROOT/windows/fetch_engine.sh"; echo "${AEOLUS_BUILD_TESTS:-}") | sha256sum | cut -c1-16)"
 if [ "$(cat "$WORK/engine-lib/.complete" 2>/dev/null)" = "$STAMP" ]; then exit 0; fi
 command -v rustup >/dev/null || { echo "rustup is missing. Install it from https://rustup.rs" >&2; exit 1; }
 
@@ -31,3 +31,7 @@ export RUSTUP_HOME="$WORK/rustup" CARGO_HOME="$WORK/cargo"
 rustup toolchain install "$RUST_VERSION" --profile minimal --target "$RUST_TARGET" --no-self-update
 cd "$WORK/loki/zephyr-wallet-ffi"
 rustup run "$RUST_VERSION" cargo fetch --locked --target "$RUST_TARGET" --target x86_64-unknown-linux-gnu
+if [ -n "${AEOLUS_BUILD_TESTS:-}" ]; then
+  cd "$WORK/loki/zephyr-rs"
+  rustup run "$RUST_VERSION" cargo fetch --locked --target "$RUST_TARGET" --target x86_64-unknown-linux-gnu
+fi

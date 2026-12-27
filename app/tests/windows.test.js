@@ -148,22 +148,22 @@ test('windows hello: a forged signature over the challenge fails', async () => {
   assert.strictEqual(await p.biometric.verify('unlock'), 'failed');
 });
 
-test('windows packaging: per-user NSIS installer named Aeolus Wallet v1.3.2', () => {
+test('windows packaging: per-user NSIS installer named Aeolus Wallet v1.4.0', () => {
   const pkg = require('../package.json');
   const b = pkg.build;
   assert.strictEqual(b.productName, 'Aeolus Wallet');
   assert.strictEqual(b.nsis.perMachine, false);
   assert.strictEqual(b.nsis.allowElevation, false);
   assert.strictEqual(b.nsis.deleteAppDataOnUninstall, false, 'uninstall must not delete the wallet');
-  assert.match(b.nsis.artifactName, /^Aeolus-Wallet-v1\.3\.2-Setup-x64\.exe$/);
-  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Wallet v1.3.2');
+  assert.match(b.nsis.artifactName, /^Aeolus-Wallet-v1\.4\.0-Setup-x64\.exe$/);
+  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Wallet v1.4.0');
   const from = b.win.extraResources.map((r) => r.from);
   assert.deepStrictEqual(from, ['resources/bin-win']);
   assert.deepStrictEqual(b.win.extraResources[0].filter.sort(), ['BUILDINFO', 'aeolus-engine.exe', 'tor.exe']);
   for (const k of ['runAsNode', 'enableNodeOptionsEnvironmentVariable', 'enableNodeCliInspectArguments']) assert.strictEqual(b.electronFuses[k], false, k);
   for (const k of ['enableEmbeddedAsarIntegrityValidation', 'onlyLoadAppFromAsar', 'enableCookieEncryption']) assert.strictEqual(b.electronFuses[k], true, k);
   const html = fs.readFileSync(path.join(__dirname, '..', 'www', 'index.html'), 'utf8');
-  assert.match(html, /Aeolus Wallet v1\.3\.2/);
+  assert.match(html, /Aeolus Wallet v1\.4\.0/);
   assert.ok(!/Aeolus Desktop/.test(html), 'old name still shown in the page');
 });
 
@@ -198,6 +198,7 @@ test('windows page: Windows wording, no Linux instructions', () => {
   const win = Object.values(osw.words).join(' ');
   assert.ok(!/apt |gnome|kwallet|keyring|libsecret|package/i.test(win), win);
   assert.strictEqual(osw.say('Unlock with your fingerprint?'), 'Unlock with Windows Hello?');
+  assert.strictEqual(osw.say('PIN or passphrase once, a fingerprint is not enough'), 'PIN or passphrase once, Windows Hello is not enough');
   assert.ok(!/keyring|phone/.test(osw.say('Secure storage is not available — check your keyring and try again')));
 });
 
@@ -220,7 +221,39 @@ test('windows binary: engine and tor are ASLR + DEP PE32+ files that import only
     const pe = readPe(fs.readFileSync(path.join(WIN, 'resources', 'bin', f)));
     assert.strictEqual(pe.machine, 0x8664, f + ' x64');
     assert.ok(pe.dynamicBase && pe.nxCompat && pe.highEntropyVa, f + ' ASLR/DEP flags ' + JSON.stringify(pe));
-    const bad = pe.imports.filter((d) => !/^(kernel32|user32|advapi32|ws2_32|mswsock|iphlpapi|crypt32|bcrypt|shell32|ole32|oleaut32|shlwapi|msvcrt|ucrtbase|api-ms-win-.*|gdi32|rpcrt4|userenv|psapi|secur32|dnsapi|ntdll|setupapi|hid|wer)\.dll$/i.test(d));
+    const bad = pe.imports.filter((d) => !/^(kernel32|user32|advapi32|ws2_32|mswsock|iphlpapi|crypt32|bcrypt|bcryptprimitives|shell32|ole32|oleaut32|shlwapi|msvcrt|ucrtbase|api-ms-win-.*|gdi32|rpcrt4|userenv|psapi|secur32|dnsapi|ntdll|setupapi|hid|wer)\.dll$/i.test(d));
     assert.deepStrictEqual(bad, [], f + ' imports non-system DLLs');
   }
+});
+
+test('windows binary: the engine keeps a wallet in a folder with other letters', { skip: !WIN && 'set AEOLUS_WIN_DIR=<win-unpacked>', timeout: 120_000 }, async (t) => {
+  const { Engine } = require('../src/main/engine');
+  const e = new Engine(path.join(WIN, 'resources', 'bin', 'aeolus-engine.exe'));
+  t.after(() => e.stop());
+  const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aeo-')), 'J\u00fcrgen \u65e5\u672c \u0416');
+  fs.mkdirSync(dir);
+  assert.strictEqual((await e.call('version')).version, 'zephyr-wallet-ffi 0.9.5');
+  assert.deepStrictEqual(await e.call('selftest'), { ok: true });
+  assert.ok(Object.entries(e.sandbox).every(([k, v]) => v === (k !== 'dumpable')), JSON.stringify(e.sandbox));
+  const keys = await e.call('keys', { file: path.join(dir, 'k'), password: 'k' });
+  const w = { file: path.join(dir, 'w'), password: 'p' };
+  await e.call('create', { ...w, mnemonic: keys.mnemonic, restoreHeight: 900000 });
+  assert.strictEqual((await e.call('info')).address, keys.address);
+  await e.call('close');
+  await assert.rejects(e.call('open', { ...w, password: 'x' }), (x) => x.code === 9);
+  await e.call('open', w);
+  assert.strictEqual((await e.call('node')).restoreHeight, 900000);
+});
+
+// asked of Windows, not of the engine
+test('windows binary: Windows holds the engine to its limits', { skip: !WIN && 'set AEOLUS_WIN_DIR=<win-unpacked>', timeout: 120_000 }, async (t) => {
+  const { Engine } = require('../src/main/engine');
+  const e = new Engine(path.join(WIN, 'resources', 'bin', 'aeolus-engine.exe'));
+  t.after(() => e.stop());
+  await e.start();
+  const ps = "$m = Get-ProcessMitigation -Id " + e.proc.pid + "; @($m.ChildProcess.DisallowChildProcessCreation, $m.ImageLoad.BlockRemoteImageLoads, " +
+    "$m.ImageLoad.BlockLowLabelImageLoads, $m.ExtensionPoint.DisableExtensionPoints, $m.StrictHandle.Enable, $m.Dep.Enable, $m.Aslr.HighEntropy) -join ' '";
+  const out = require('child_process').execFileSync(win32.create({ app: { getPath: () => os.tmpdir() }, safeStorage: fakeSafeStorage(), resourcesBin: '' }).helpers.powershell,
+    ['-NoProfile', '-Command', ps], { encoding: 'utf8' });
+  assert.strictEqual(out.trim(), 'ON ON ON ON ON ON ON');
 });
