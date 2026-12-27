@@ -152,23 +152,38 @@ test('windows hello: a forged signature over the challenge fails', async () => {
   assert.strictEqual(await p.biometric.verify('unlock'), 'failed');
 });
 
-test('windows packaging: per-user NSIS installer named Aeolus Wallet v1.1.1', () => {
+test('windows packaging: per-user NSIS installer named Aeolus Wallet v1.3.2', () => {
   const pkg = require('../package.json');
   const b = pkg.build;
   assert.strictEqual(b.productName, 'Aeolus Wallet');
   assert.strictEqual(b.nsis.perMachine, false);
   assert.strictEqual(b.nsis.allowElevation, false);
   assert.strictEqual(b.nsis.deleteAppDataOnUninstall, false, 'uninstall must not delete the wallet');
-  assert.match(b.nsis.artifactName, /^Aeolus-Wallet-v1\.1\.1-Setup-x64\.exe$/);
-  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Wallet v1.1.1');
+  assert.match(b.nsis.artifactName, /^Aeolus-Wallet-v1\.3\.2-Setup-x64\.exe$/);
+  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Wallet v1.3.2');
   const from = b.win.extraResources.map((r) => r.from);
   assert.deepStrictEqual(from, ['resources/bin-win']);
   assert.deepStrictEqual(b.win.extraResources[0].filter.sort(), ['BUILDINFO', 'aeolus-engine.exe', 'tor.exe']);
   for (const k of ['runAsNode', 'enableNodeOptionsEnvironmentVariable', 'enableNodeCliInspectArguments']) assert.strictEqual(b.electronFuses[k], false, k);
   for (const k of ['enableEmbeddedAsarIntegrityValidation', 'onlyLoadAppFromAsar', 'enableCookieEncryption']) assert.strictEqual(b.electronFuses[k], true, k);
   const html = fs.readFileSync(path.join(__dirname, '..', 'www', 'index.html'), 'utf8');
-  assert.match(html, /Aeolus Wallet v1\.1\.1/);
+  assert.match(html, /Aeolus Wallet v1\.3\.2/);
   assert.ok(!/Aeolus Desktop/.test(html), 'old name still shown in the page');
+});
+
+test('one version everywhere, and the release workflow takes it from package.json', () => {
+  const root = path.join(__dirname, '..', '..');
+  const v = require('../package.json').version;
+  const lock = require('../package-lock.json');
+  assert.deepStrictEqual([lock.version, lock.packages[''].version], [v, v]);
+  for (const f of ['README.md', 'build-windows.ps1', '.github/release-notes.md', 'windows/sign-aeolus-windows.ps1', 'app/package.json', 'app/www/index.html', 'app/www/desktop/desktop.js']) {
+    const found = fs.readFileSync(path.join(root, f), 'utf8').match(/(Aeolus[- ]Wallet[^\n]{0,20}? ?-?v|VER = 'v|class="s">v)\d+\.\d+\.\d+/g) || [];
+    assert.ok(found.length, f);
+    for (const x of found) assert.ok(x.endsWith('v' + v), f + ': ' + x);
+  }
+  for (const f of ['build.yml', 'release.yml']) assert.doesNotMatch(fs.readFileSync(path.join(root, '.github/workflows', f), 'utf8'), /v\d+\.\d+\.\d+/, f);
+  const on = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8').match(/^on:\n([^]*?)^\S/m)[1];
+  assert.strictEqual(on.trim(), 'workflow_dispatch:');
 });
 
 const osw = require('../src/core/oswords');

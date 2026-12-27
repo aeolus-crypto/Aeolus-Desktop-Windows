@@ -21,7 +21,7 @@ jobs:
       - run: cd app/resources/bin-win && grep '\./' BUILDINFO | sha256sum -c
       - name: Source with the compiled engine
         run: |
-          name=Aeolus-Wallet-v1.1.1-Windows-source
+          name=Aeolus-Wallet-v$(jq -r .version app/package.json)-Windows-source
           mkdir -p out "stage/$name/app/resources"
           git archive HEAD | tar -xf - -C "stage/$name"
           cp -r app/resources/bin-win "stage/$name/app/resources/"

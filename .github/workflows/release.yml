@@ -1,4 +1,4 @@
-name: Publish v1.1.1
+name: Publish release
 on:
   workflow_dispatch:
 permissions:
@@ -8,18 +8,26 @@ jobs:
   check:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Stop if v1.1.1 is already published
+      - uses: actions/checkout@v4
+      - name: Read the version and stop if it is already published
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/v1.1.1")
-          [ "$code" = 404 ] || { echo "::error::The v1.1.1 release already exists, or GitHub could not be asked (HTTP $code)."; exit 1; }
+          v=$(jq -r .version app/package.json)
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Bad version in app/package.json: $v"; exit 1; }
+          grep -qF "Aeolus-Wallet-v$v-Setup-x64.exe" .github/release-notes.md || { echo "::error::The release notes are not for v$v"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/v$v")
+          [ "$code" = 404 ] || { echo "::error::The v$v release already exists, or GitHub could not be asked (HTTP $code)."; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
   build:
     needs: check
     uses: ./.github/workflows/build.yml
   publish:
-    needs: build
+    needs: [check, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -33,9 +41,11 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
         run: |
           cd files
-          sha256sum *.exe *.zip > SHA256SUMS-Windows.txt
+          app="Aeolus-Wallet-v$VERSION-Setup-x64.exe" src="Aeolus-Wallet-v$VERSION-Windows-source.zip"
+          sha256sum "$app" "$src" > SHA256SUMS-Windows.txt
           { cat ../.github/release-notes.md; echo '```'; cat SHA256SUMS-Windows.txt; echo '```'; cat ../.github/release-tip.md; } > ../notes.md
-          gh release create v1.1.1 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-            --title 'Aeolus Wallet for Windows v1.1.1 Beta' --notes-file ../notes.md *.exe *.zip SHA256SUMS-Windows.txt
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Aeolus Wallet for Windows v$VERSION Beta" --notes-file ../notes.md "$app" "$src" SHA256SUMS-Windows.txt
