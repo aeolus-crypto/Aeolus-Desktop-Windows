@@ -1,6 +1,4 @@
 'use strict';
-// Files sealed with a random master key that the platform (Windows DPAPI) keeps encrypted. The file name
-// is authenticated too, so one file can't be swapped for another.
 
 const fs = require('fs');
 const path = require('path');
@@ -8,7 +6,7 @@ const crypto = require('crypto');
 
 const MAGIC = Buffer.from('AEO1');
 
-// An antivirus or indexer can hold a file for a moment, which makes rename and delete fail.
+// antivirus can lock a file for a moment
 function retryBusy(fn) {
   for (let i = 0; ; i++) {
     try { return fn(); } catch (e) {
@@ -23,7 +21,7 @@ function writeAtomic(file, data) {
   try {
     const fd = fs.openSync(tmp, 'w', 0o600);
     try {
-      fs.writeFileSync(fd, data);   // writeSync can stop short on a full disk without an error
+      fs.writeFileSync(fd, data);
       fs.fsyncSync(fd);
     } finally {
       fs.closeSync(fd);
@@ -35,7 +33,6 @@ function writeAtomic(file, data) {
   }
 }
 
-/** The file and the temporary copies that a crash inside writeAtomic can leave behind. */
 function withTemps(file) {
   const base = path.basename(file);
   let names = [];
@@ -86,7 +83,6 @@ class Sealer {
     return Buffer.concat([d.update(ct), d.final()]);
   }
 
-  /** The system key store works but no longer holds the key that sealed master.key. */
   get unreadable() {
     if (this._key || !fs.existsSync(this.keyFile)) return false;
     try { if (this.platform.secureBackend() === 'weak') return false; } catch (_) { return false; }
@@ -138,7 +134,6 @@ class SealedStore {
   set(k, v) { return this.update({ [k]: v }); }
   remove(k) { return this.update({ [k]: undefined }); }
 
-  /** Sets or removes (undefined) several keys in one write, so a crash never leaves half of them. */
   update(changes) {
     const old = this._load();
     this._data = Object.assign({}, old, changes);

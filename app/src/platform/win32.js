@@ -1,8 +1,4 @@
 'use strict';
-//  - seal/unseal: Electron safeStorage, which is DPAPI for the signed-in user.
-//  - biometric: Windows Hello. 'ok' means Windows signed a fresh random challenge with the app's Hello key
-//    and the signature matches the public key stored when Hello was turned on, never just a yes/no callback.
-//    Electron has no WinRT access, so the Hello calls run in a short-lived hidden Windows PowerShell.
 
 const fs = require('fs');
 const path = require('path');
@@ -11,9 +7,6 @@ const { spawn } = require('child_process');
 
 const CRED_NAME = 'AeolusDesktopWallet';
 
-// Reads one JSON line on stdin:
-//   {"op":"available"} | {"op":"create"} | {"op":"sign","c":"<base64 challenge>"}
-// and writes one JSON line on stdout: {"s":"<status>", "pub":"<base64 SPKI>", "sig":"<base64>"}.
 const HELLO_PS = String.raw`
 $ErrorActionPreference = 'Stop'
 function Out-Json($o) { [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress)); [Console]::Out.Flush() }
@@ -167,7 +160,6 @@ function create({ app, safeStorage, resourcesBin, runHello }) {
 
       available() { return helloSupported; },
 
-      /** Creates the app's Hello key, replacing an old one, when the user turns Hello on. */
       async enroll() {
         if (!helloSupported) return 'unavailable';
         const challenge = crypto.randomBytes(32);
@@ -180,7 +172,7 @@ function create({ app, safeStorage, resourcesBin, runHello }) {
         return 'ok';
       },
 
-      /** Never enrolls: with no stored key the answer is 'invalidated'. */
+      // never enrolls
       async verify() {
         if (!helloSupported) return 'unavailable';
         const known = storedKey();
@@ -191,7 +183,7 @@ function create({ app, safeStorage, resourcesBin, runHello }) {
         if (st !== 'ok') return st;
         const pub = Buffer.from(String(r.pub || ''), 'base64');
         const sig = Buffer.from(String(r.sig || ''), 'base64');
-        // A different key than the enrolled one means Hello was reset.
+        // Hello was reset
         if (!crypto.timingSafeEqual(crypto.createHash('sha256').update(pub).digest(),
           crypto.createHash('sha256').update(known).digest())) return 'invalidated';
         return verifySignature(known, challenge, sig) ? 'ok' : 'failed';

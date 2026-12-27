@@ -1,6 +1,3 @@
-// Process hardening for aeolus-engine: no crash dumps, no child processes, DLLs only from System32 and the
-// app folder. The Linux branch is for the stub engine the tests build. Every step is best effort; what took
-// effect is reported in the "ready" event.
 #pragma once
 
 #include <string>
@@ -8,23 +5,19 @@
 namespace engine_sandbox {
 
 struct Status {
-  bool dumpable_off = false;   // prctl(PR_SET_DUMPABLE, 0): no core file, no ptrace by same-uid programs
+  bool dumpable_off = false;
   bool core_limit_zero = false;
-  bool crash_handler = false;  // fatal signals exit at once, without a dump or a message with data
+  bool crash_handler = false;
   bool no_new_privs = false;
-  bool seccomp = false;        // the deny-list filter below is installed on every thread
+  bool seccomp = false;
 };
 
-// Step 1, first thing in main(): dumps off, crash handler, inherited fds closed, SIGPIPE ignored.
 void harden_process(Status& s);
 
 void lock_down(Status& s);
 
-// Call at the start of every thread the engine starts: gives it its own signal stack, so a stack
-// overflow on that thread still reaches the crash handler.
 void enter_thread();
 
-// {"dumpable":false,"coreLimit":0,...} for the ready event.
 std::string to_json(const Status& s);
 
-}  // namespace engine_sandbox
+}

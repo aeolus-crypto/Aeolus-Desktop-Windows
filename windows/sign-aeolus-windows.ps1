@@ -1,11 +1,4 @@
-<#
-  Signs the Windows release files on your own PC.
-    powershell -ExecutionPolicy Bypass -File .\sign-aeolus-windows.ps1
-  Put it in a new folder with only Aeolus-Wallet-v1.3.2-Setup-x64.exe, Aeolus-Wallet-v1.3.2-win-x64.zip or both.
-  Needs Gpg4win. With a code-signing certificate, add
-  -PfxFile C:\path\cert.pfx or -CertThumbprint <thumbprint>, and install signtool from the Windows SDK.
-  The first run makes your GPG key. It stays in %APPDATA%\gnupg: back it up offline and never upload it.
-#>
+# Back up %APPDATA%\gnupg offline and never upload it.
 param(
   [string]$PfxFile = '',
   [string]$CertThumbprint = ''
@@ -22,7 +15,6 @@ function Find-Tool($names, $extra) {
 $gpg = Find-Tool @('gpg') @("${env:ProgramFiles(x86)}\GnuPG\bin\gpg.exe", "$env:ProgramFiles\GnuPG\bin\gpg.exe")
 if (-not $gpg) { throw 'gpg not found. Install Gpg4win from https://gpg4win.org and run this again.' }
 function Run($exe) { & $exe @args; if ($LASTEXITCODE -ne 0) { throw "$exe failed ($LASTEXITCODE)" } }
-# Windows PowerShell 5.1 stops on redirected stderr when the preference is Stop.
 function Test-Gpg { $ErrorActionPreference = 'Continue'; & $gpg @args *> $null; $LASTEXITCODE -eq 0 }
 
 $zip = Get-ChildItem -Filter 'Aeolus-Wallet-v1.3.2-win-x64.zip' | Select-Object -First 1

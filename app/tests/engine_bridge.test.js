@@ -6,7 +6,6 @@ const os = require('os');
 const path = require('path');
 const childProcess = require('child_process');
 const { execFileSync, spawn } = childProcess;
-// Windows can't start a script through its #! line, so the fake engine is started with Node there.
 if (process.platform === 'win32') {
   childProcess.spawn = (bin, args, opts) => (path.basename(bin) === 'fake-engine' && fs.existsSync(bin)
     ? spawn(process.execPath, [bin, ...args], opts) : spawn(bin, args, opts));
@@ -155,7 +154,6 @@ etest('reports its sandbox and passes the self-test; core dumps and debugger att
     assert.match(st, /NoNewPrivs:\s+1/);
     assert.match(st, /Seccomp:\s+2/);
     if (process.getuid() !== 0) {
-      // a non-dumpable process's /proc files belong to root, so same-user programs can't read its memory
       assert.strictEqual(fs.statSync(`/proc/${pid}/mem`).uid, 0);
     }
   const r = await e.call('selftest');
@@ -170,7 +168,6 @@ etest('reports its sandbox and passes the self-test; core dumps and debugger att
 etest('refuses malformed parameters before they reach the core', async () => {
   const e = new Engine(STUB);
   const bad = async (m, p, field) => assert.rejects(e.call(m, p), new RegExp('Invalid request: ' + field), m + ' ' + JSON.stringify(p));
-  // a NUL would truncate the C string: "ZEPHYRabcd\0junk" must not validate as "ZEPHYRabcd"
   assert.deepStrictEqual(await e.call('validate_address', { address: 'ZEPHYRabcd' }), { valid: true });
   await bad('validate_address', { address: 'ZEPHYRabcd\u0000junk' }, 'address');
   await bad('validate_address', { address: 7 }, 'address');
@@ -184,7 +181,6 @@ etest('refuses malformed parameters before they reach the core', async () => {
   await bad('create_subaddress', { label: 'a', minCount: 2 ** 40 }, 'minCount');
   await bad('prepare_txs', { json: '[1]', sweep: 0 }, 'json');
   await bad('prepare_txs', { json: '{}', sweep: 2 }, 'sweep');
-  // create: only the fields wallet.js sends; never a file path, a node, or another network
   for (const [cfg, f] of [
     [{ password: 'p', path: '/tmp/w' }, 'config field'],
     [{ password: 'p', serverUri: 'http://evil:1' }, 'config field'],
@@ -310,7 +306,6 @@ etest('deeply nested JSON from the page gets a clean error, never a crash', asyn
   await assert.rejects(e.call('prepare_txs', { json: '['.repeat(256 * 1024 - 64), sweep: 0 }), /Invalid request: json/);
   await assert.rejects(e.call('prepare_txs', { json: '{"a":'.repeat(50000), sweep: 0 }), /Invalid request: json/);
   await assert.rejects(e.call('create', { config: '['.repeat(60000) }), /Invalid request: config/);
-  // depth inside strings doesn't count; 64 levels is fine
   assert.strictEqual((await e.call('prepare_txs', { json: '{"x":"[[[[[[[[[[[[' + '['.repeat(1000) + '"}', sweep: 0 })).fee, '1');
   assert.strictEqual((await e.call('prepare_txs', { json: '{"a":' + '['.repeat(63) + ']'.repeat(63) + '}', sweep: 0 })).fee, '1');
   e.proc.stdin.write('{"id":77,"m":"version","p":' + '['.repeat(1000000) + '\n');

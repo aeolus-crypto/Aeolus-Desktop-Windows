@@ -9,7 +9,6 @@ const SRC = path.join(ROOT, 'www');
 const OUT = path.join(ROOT, 'build', 'www');
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.cpSync(SRC, OUT, { recursive: true });
-// On Windows python3 is often missing or a Microsoft Store stub, so try the other names too.
 const pythons = process.platform === 'win32' ? ['py', 'python', 'python3'] : ['python3'];
 const python = pythons.find((p) => { try { execFileSync(p, ['--version'], { stdio: 'ignore' }); return true; } catch (_) { return false; } });
 if (!python) throw new Error('Python 3 is needed to prepare the page');

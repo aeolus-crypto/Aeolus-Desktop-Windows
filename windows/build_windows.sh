@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Cross-compiles aeolus-engine.exe and tor.exe for 64-bit Windows with MinGW-w64 in a pinned Ubuntu
-# container. Runs on Linux or WSL with Docker, git and curl.
-# BUILD_CA_BUNDLE=/path/ca.crt replaces the system CA list, for a TLS-intercepting proxy.
-# Output: app/resources/bin-win/{aeolus-engine.exe,tor.exe,BUILDINFO}
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/windows/deps-win.env"
@@ -10,7 +6,6 @@ SRC="$ROOT/windows/work/sources"
 
 if [ "${1:-}" != "--inside" ]; then
   export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git -C "$ROOT" log -1 --format=%ct 2>/dev/null || date +%s)}"
-  # Git can't set file permissions on a Windows drive, so build in the Linux home folder and copy the result back.
   if [[ "$ROOT" == /mnt/[a-z]/* || "$(stat -f -c %T "$ROOT")" == v9fs ]]; then
     COPY="$HOME/.cache/aeolus-windows-build"
     echo "Building in $COPY"
@@ -24,7 +19,7 @@ if [ "${1:-}" != "--inside" ]; then
   CA="${BUILD_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}"
   [ -f "$CA" ] || { echo "$CA is missing. Install it with: sudo apt install ca-certificates" >&2; exit 1; }
   mkdir -p "$SRC"
-  fetch() {  # <file> <sha256> <urls>
+  fetch() {
     local FILE="$1" SHA="$2" URLS="$3" U
     if [ -f "$SRC/$FILE" ] && echo "$SHA  $SRC/$FILE" | sha256sum -c --quiet - 2>/dev/null; then return 0; fi
     for U in $URLS; do
@@ -51,10 +46,8 @@ if [ "${1:-}" != "--inside" ]; then
     -v "$ROOT:/src" -w /src "$WIN_BUILD_IMAGE" bash /src/windows/build_windows.sh --inside
 fi
 
-# From here on, inside the container.
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C TZ=UTC
 SRC=/src/windows/work/sources
-# The snapshot server needs HTTPS, and the bare image has no certificates of its own.
 echo 'Acquire::https::CAInfo "/src/windows/work/ca.crt";' > /etc/apt/apt.conf.d/99ca
 S="https://snapshot.ubuntu.com/ubuntu/$WIN_APT_SNAPSHOT"
 rm -f /etc/apt/sources.list.d/ubuntu.sources
@@ -63,7 +56,6 @@ apt-get update -qq --error-on=any
 apt-get install -y -qq --no-install-recommends build-essential cmake pkg-config git ca-certificates python3 \
   bzip2 xz-utils file autoconf automake libtool \
   mingw-w64 g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 >/dev/null
-# std::thread / std::mutex need the posix threading model of MinGW-w64
 update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix >/dev/null
 update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix >/dev/null
 
@@ -75,11 +67,11 @@ MAP="-ffile-prefix-map=/src=. -ffile-prefix-map=$BLD=deps -ffile-prefix-map=/tmp
 HARD="-O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2"
 TC=/src/windows/mingw64.cmake
 export PKG_CONFIG_LIBDIR="$P/lib/pkgconfig" PKG_CONFIG_PATH=""
-# Raise DEPS_RECIPE when the dependency build steps below change, so the cached prefix is rebuilt.
+# raise DEPS_RECIPE when the steps below change
 DEPS_RECIPE=1
 STAMP="$P/.complete-$( (cat /src/windows/deps-win.env; echo $DEPS_RECIPE) | sha256sum | cut -c1-16)"
 
-unpack() {  # <file> -> prints the directory
+unpack() {
   local D="$BLD/$(basename "$1" | sed -E 's/\.(orig\.)?tar\.(gz|bz2|xz)$//')"
   rm -rf "$D" && mkdir -p "$D" && tar -xf "$SRC/$1" -C "$D" --strip-components 1 --no-same-owner && echo "$D"
 }
@@ -116,7 +108,6 @@ if [ ! -f "$STAMP" ]; then
       address-model=64 architecture=x86 binary-format=pe abi=ms variant=release link=static runtime-link=static \
       threading=multi cxxstd=17 --layout=system boost.locale.icu=off boost.locale.iconv=off boost.locale.winapi=on \
       cxxflags="$CXXFLAGS" cflags="$CFLAGS" --prefix="$P" install)
-  # zephyr's CMake asks FindBoost for the win32 thread library by its tagged name
   [ -f "$P/lib/libboost_thread_win32.a" ] || cp "$P/lib/libboost_thread.a" "$P/lib/libboost_thread_win32.a"
   echo "== libevent"
   D=$(unpack "$LIBEVENT_FILE"); (cd "$D" && ./configure -q --host=$H --prefix="$P" --disable-shared --enable-static \
@@ -156,7 +147,6 @@ rm -rf /tmp/tor && mkdir /tmp/tor && tar -xzf "$SRC/$TOR_FILE" -C /tmp/tor --str
 BIN=/src/app/resources/bin-win; rm -rf $BIN; mkdir -p $BIN
 install -m 0755 $EB/aeolus-engine.exe $BIN/aeolus-engine.exe; $H-strip --strip-all $BIN/aeolus-engine.exe
 install -m 0755 /tmp/tor/src/app/tor.exe $BIN/tor.exe; $H-strip --strip-all $BIN/tor.exe
-# Only Windows' own DLLs may be imported.
 for B in $BIN/aeolus-engine.exe $BIN/tor.exe; do
   BAD=$($H-objdump -p $B | awk '/DLL Name:/{print tolower($3)}' | grep -Ev '^(kernel32|user32|advapi32|ws2_32|mswsock|iphlpapi|crypt32|bcrypt|shell32|ole32|oleaut32|shlwapi|msvcrt|ucrtbase|api-ms-win-.*|gdi32|rpcrt4|userenv|psapi|secur32|dnsapi|ntdll|setupapi|hid|wer)\.dll$' || true)
   [ -z "$BAD" ] || { echo "ERROR: $B imports non-system DLLs: $BAD" >&2; exit 1; }

@@ -1,5 +1,4 @@
 'use strict';
-// Minimal PE32+ reader for app/tests/windows.test.js.
 
 function readPe(buf) {
   const pe = buf.readUInt32LE(0x3c);

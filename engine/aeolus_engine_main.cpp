@@ -1,14 +1,3 @@
-// The Zephyr wallet engine as a helper process, spoken to over stdin/stdout, one JSON object per line:
-//
-//   request   {"id":n,"m":"method","p":{...}}
-//   response  {"id":n,"ok":true,"r":{...}}   |   {"id":n,"ok":false,"e":"message"}
-//   event     {"ev":"wallet","d":{"type":"progress"|"balancesChanged"|"outputReceived"|"outputSpent",...}}
-//
-// Wallet methods run in order on one thread, because a zios_wallet is not thread-safe. Keys methods have
-// their own thread. stop_syncing is answered on the reader thread, so it can reach a running sync.
-// Secrets travel only over these pipes and are wiped from memory after use. Every request is checked
-// here first, so a malformed one never reaches the core.
-
 #include <algorithm>
 #include <cerrno>
 #include <condition_variable>
@@ -36,7 +25,7 @@
 namespace {
 
 constexpr size_t kMaxLine = 64u << 20;
-constexpr size_t kMaxKeysB64 = 1u << 20;        // keys file, base64
+constexpr size_t kMaxKeysB64 = 1u << 20;
 constexpr size_t kMaxCacheB64 = 62u << 20;
 constexpr size_t kMaxPassword = 1024;
 constexpr size_t kMaxPhrase = 1024;
@@ -60,15 +49,14 @@ void wipe(std::string& s) {
   s.clear();
 }
 
-// Appends without leaving a copy of earlier contents in freed memory: grows by allocating, copying
-// and wiping the old buffer ourselves.
+// wipes the old buffer
 void append(std::string& dst, const char* p, size_t n) {
   if (dst.size() + n > dst.capacity()) {
     std::string bigger;
     bigger.reserve(std::max(dst.capacity() * 2, dst.size() + n + 64));
     bigger.append(dst);
     wipe(dst);
-    dst.swap(bigger);   // bigger now holds the old (wiped, empty) buffer and frees it
+    dst.swap(bigger);
   }
   dst.append(p, n);
 }
@@ -93,13 +81,12 @@ void write_line(const std::string& s) {
   }
 }
 
-// Same, and wipes the line afterwards.
 void write_secret_line(std::string& s) {
   write_line(s);
   wipe(s);
 }
 
-// JSON string literal, sized up front so a secret is never copied by a reallocation.
+// sized up front: no copies of secrets
 std::string quote(const char* s, size_t n) {
   size_t len = 2;
   for (size_t i = 0; i < n; i++) {
@@ -144,8 +131,6 @@ struct BadRequest : std::runtime_error {
   explicit BadRequest(const std::string& field) : std::runtime_error("Invalid request: " + field) {}
 };
 
-// Strict RFC 4648: length a multiple of 4, padding only at the end, unused bits zero. Throws (after
-// wiping what it decoded) on anything else.
 std::string b64dec(const char* s, size_t n, const char* field) {
   static int T[256];
   static std::once_flag once;
@@ -231,7 +216,6 @@ const Method* find_method(const std::string& m) {
 
 bool has_nul(const Val& v) { return std::memchr(v.GetString(), 0, v.GetStringLength()) != nullptr; }
 
-// Integers only: a double is accepted only as a whole number within +-2^53 (JavaScript's 5 is 5).
 bool as_int(const Val& v, int64_t& out) {
   if (v.IsInt64()) { out = v.GetInt64(); return true; }
   if (v.IsUint64()) return false;
@@ -244,7 +228,6 @@ bool as_int(const Val& v, int64_t& out) {
   return false;
 }
 
-// Checks p against the method's fields; throws BadRequest naming the field (never its value).
 void check_params(const Method& m, const Val& p) {
   if (!p.IsObject()) throw BadRequest("p");
   for (auto it = p.MemberBegin(); it != p.MemberEnd(); ++it) {
@@ -274,7 +257,6 @@ const Val* field(const Val& p, const char* k) {
   auto it = p.FindMember(k);
   return it == p.MemberEnd() ? nullptr : &it->value;
 }
-// Points into the request buffer (wiped when the call ends); "" when absent.
 const char* sval(const Val& p, const char* k, size_t* len = nullptr) {
   const Val* v = field(p, k);
   bool s = v && v->IsString();
@@ -289,9 +271,7 @@ int64_t ival(const Val& p, const char* k) {
   return n;
 }
 
-// The node URI is always the shell's own loopback gateway (gateway.js localBase): http://127.0.0.1:port,
-// optionally with a plain path. "" disconnects. Anything else (a remote host, credentials, a name the
-// core would resolve) is refused, so the engine never connects around the gateway's TLS and allowlist.
+// loopback only: the gateway does TLS
 bool loopback_uri(const char* u, size_t n) {
   if (n == 0) return true;
   static const char kPrefix[] = "http://127.0.0.1:";
@@ -316,10 +296,6 @@ bool loopback_uri(const char* u, size_t n) {
   return std::strstr(u, "/..") == nullptr;
 }
 
-// Nesting depth of a JSON text (brackets outside strings). The core parses create's config with
-// boost::property_tree and prepare_txs' JSON with rapidjson, both recursively, so deep nesting
-// ("[[[[..." from the page) would overflow the wallet thread's stack. Nothing the shell sends nests
-// deeper than a few levels.
 constexpr int kMaxJsonDepth = 64;
 bool json_depth_ok(const char* s, size_t n) {
   int depth = 0;
@@ -341,9 +317,7 @@ bool json_depth_ok(const char* s, size_t n) {
   return true;
 }
 
-// create's config (zephyr-cpp monero_wallet_config JSON) may only hold what wallet.js sends. Keys such
-// as path (would write wallet files), server/serverUri/proxyUri (would connect around the gateway) or
-// a networkType other than mainnet are refused. Parsed in place in a private copy that is wiped.
+// known keys only: others could write files or bypass the gateway
 void check_config(const char* s, size_t n) {
   if (!json_depth_ok(s, n)) throw BadRequest("config");
   std::string copy;
@@ -376,7 +350,6 @@ struct Fail : std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
-// Takes a string the engine returned (wiped and freed).
 std::string take(char* p) {
   std::string s = p ? p : "";
   zios_free(p);
@@ -395,14 +368,14 @@ void icall(const std::function<int(char**)>& f) {
   if (f(&err) != 0) throw Fail(err ? take(err) : "unknown native error");
 }
 
-zios_wallet* wallet = nullptr;          // wallet thread only (read under live_mu by stop_syncing)
+zios_wallet* wallet = nullptr;
 std::mutex live_mu;
 
 void emit(const std::string& data) { write_line("{\"ev\":\"wallet\",\"d\":" + data + "}"); }
 
 void on_progress(void*, uint64_t h, uint64_t s, uint64_t e, double p) {
   char buf[200];
-  if (!(p >= 0.0 && p <= 1.0)) p = p > 1.0 ? 1.0 : 0.0;   // never emit NaN/Infinity (not JSON)
+  if (!(p >= 0.0 && p <= 1.0)) p = p > 1.0 ? 1.0 : 0.0;
   std::snprintf(buf, sizeof buf, "{\"type\":\"progress\",\"height\":%llu,\"startHeight\":%llu,\"endHeight\":%llu,\"percent\":%.6f}",
                 (unsigned long long)h, (unsigned long long)s, (unsigned long long)e, p);
   emit(buf);
@@ -442,10 +415,8 @@ void close_wallet() {
   zios_wallet_close(w, 0, nullptr);
 }
 
-// Each returns the JSON text of its result (wiped by the caller after it is written).
 
 std::string m_keys(const Val& p) {
-  // A throwaway wallet to derive the address and keys of a new or restored seed; never saved.
   bool restore = field(p, "phrase") != nullptr;
   size_t plen = 0;
   const char* phrase = sval(p, "phrase", &plen);
@@ -471,7 +442,7 @@ std::string m_keys(const Val& p) {
     info = jcall([&](char** e) { return zios_wallet_info(w, e); });
     mn = jcall([&](char** e) { return zios_wallet_mnemonic(w, e); });
     Doc d;
-    d.ParseInsitu<rapidjson::kParseIterativeFlag>(&info[0]);   // in place: the view key stays in `info`, which is wiped below
+    d.ParseInsitu<rapidjson::kParseIterativeFlag>(&info[0]);
     if (d.HasParseError() || !d.IsObject()) throw Fail("could not derive keys");
     size_t al = 0, vl = 0;
     const char* addr = sval(d, "address", &al);
@@ -501,7 +472,6 @@ std::string m_keys(const Val& p) {
 }
 
 std::string m_create(const Val& p) {
-  // p.config: zephyr-cpp monero_wallet_config JSON (password, mnemonic | primaryAddress+privateViewKey, restoreHeight, ...)
   size_t n = 0;
   const char* cfg = sval(p, "config", &n);
   check_config(cfg, n);
@@ -586,7 +556,7 @@ std::string dispatch_wallet(const std::string& m, const Val& p) {
     const char* j = sval(p, "json", &n);
     if (!json_depth_ok(j, n)) throw BadRequest("json");
     {
-      Doc d;   // the core re-parses it; here only "is it one JSON object" (holds no secret)
+      Doc d;
       d.Parse<rapidjson::kParseIterativeFlag>(j, n);
       if (d.HasParseError() || !d.IsObject()) throw BadRequest("json");
     }
@@ -620,8 +590,6 @@ std::string dispatch_keys(const std::string& m, const Val& p) {
   throw Fail("Unknown method: " + m);
 }
 
-// A job owns its request line; the document was parsed in place, so its strings live in `buf`, which
-// is wiped when the job is destroyed.
 struct Job {
   int64_t id = 0;
   std::string m;
@@ -692,9 +660,6 @@ void worker(Queue& q, std::string (*dispatch)(const std::string&, const Val&)) {
   }
 }
 
-// Reads one request per line from stdin, at most kMaxLine bytes. A longer line is skipped to its end
-// and answered with an {"ev":"error"} event (its id is unknown). Consumed input is wiped from the read
-// buffer as it is copied. Returns false at end of input.
 class LineReader {
  public:
   bool next(std::string& line) {
@@ -770,7 +735,7 @@ int main() {
     if (j->buf->empty()) continue;
     j->doc = std::make_unique<Doc>();
     Doc& doc = *j->doc;
-    doc.ParseInsitu<rapidjson::kParseIterativeFlag>(&(*j->buf)[0]);   // strings decode into buf; wiped with the job
+    doc.ParseInsitu<rapidjson::kParseIterativeFlag>(&(*j->buf)[0]);
     if (doc.HasParseError() || !doc.IsObject()) continue;
     auto idv = doc.FindMember("id");
     if (idv == doc.MemberEnd() || !idv->value.IsInt64()) continue;

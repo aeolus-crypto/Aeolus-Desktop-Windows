@@ -1,4 +1,3 @@
-// See engine_sandbox.h.
 #include "engine_sandbox.h"
 
 #include <cerrno>
@@ -29,8 +28,7 @@ namespace engine_sandbox {
 #if defined(__linux__)
 namespace {
 
-// Async-signal-safe: a fixed message (never data from the process) and an immediate exit, so a crash
-// can't write wallet memory anywhere. Exit status 128+signal, like a shell, for the parent's log.
+// async-signal-safe, no process data
 void write_fixed(const char* s) {
   size_t n = std::strlen(s);
   while (n > 0) {
@@ -52,7 +50,7 @@ void on_fatal(int sig) {
 }
 
 [[noreturn]] void on_terminate() {
-  // Never print e.what(): an exception message could carry a secret.
+  // e.what() could carry a secret
   write_fixed("aeolus-engine: unhandled exception, exiting without a dump\n");
   _exit(128 + SIGABRT);
 }
@@ -90,7 +88,7 @@ void harden_process(Status& s) {
   struct rlimit rl{0, 0};
   s.core_limit_zero = setrlimit(RLIMIT_CORE, &rl) == 0;
 
-  bool ok = set_alt_stack(alt_stack, sizeof alt_stack);   // lets a stack overflow still reach the handler
+  bool ok = set_alt_stack(alt_stack, sizeof alt_stack);
   struct sigaction sa{};
   sa.sa_handler = on_fatal;
   sa.sa_flags = SA_ONSTACK;
@@ -118,11 +116,6 @@ void lock_down(Status& s) {
 #define RET(v) BPF_STMT(BPF_RET | BPF_K, (v))
 #define DENY(nr) BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, (nr), 0, 1), RET(SECCOMP_RET_ERRNO | EPERM)
 
-  // A deny-list: the wallet core (Boost, OpenSSL, LMDB, epee) needs a wide, version-dependent set of
-  // ordinary calls, so instead of an allow-list that could break a sync on another distribution, this
-  // refuses what a wallet engine never needs and what an exploit uses to spread: running programs,
-  // debugging or reading other processes, namespaces, kernel modules, BPF, keyrings, raw packet sockets.
-  // Refused calls fail with EPERM (no crash); a foreign syscall ABI kills the process.
   struct sock_filter f[] = {
     BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
     BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, kArch, 1, 0),
@@ -159,7 +152,6 @@ void lock_down(Status& s) {
     DENY(__NR_iopl), DENY(__NR_ioperm), DENY(__NR_uselib),
 #endif
 #ifdef __NR_clone3
-    // clone3's flags sit behind a pointer the filter can't read; ENOSYS makes glibc fall back to clone.
     BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_clone3, 0, 1),
     RET(SECCOMP_RET_ERRNO | ENOSYS),
 #endif
@@ -191,11 +183,6 @@ void lock_down(Status& s) {
 }
 
 #elif defined(_WIN32)
-// The Status fields on Windows:
-//   dumpable_off    no Windows Error Reporting copy of wallet memory
-//   core_limit_zero abort() writes no dump or message
-//   no_new_privs    child processes are refused
-//   seccomp         image-load, extension-point and strict-handle mitigations are on
 namespace {
 
 LONG WINAPI on_fatal(EXCEPTION_POINTERS*) {
@@ -215,7 +202,7 @@ bool set_policy(PROCESS_MITIGATION_POLICY kind, T& policy) {
 
 void harden_process(Status& s) {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-  // Looked up at run time: MinGW's werapi.h does not compile as C++.
+  // MinGW's werapi.h does not compile as C++
   bool wer_off = false;
   if (HMODULE wer = LoadLibraryExW(L"wer.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
     using Exclude = HRESULT(WINAPI*)(PCWSTR, BOOL);
@@ -234,10 +221,9 @@ void harden_process(Status& s) {
   s.core_limit_zero = true;
   SetUnhandledExceptionFilter(on_fatal);
   s.crash_handler = true;
-  // stdin/stdout carry JSON lines: no CRLF translation
   _setmode(0, _O_BINARY);
   _setmode(1, _O_BINARY);
-  // DLLs only from System32 and the exe's own folder, never from the current directory or a share
+  // never from the current directory or a share
   SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
   SetDllDirectoryW(L"");
 }
@@ -253,7 +239,7 @@ void lock_down(Status& s) {
   img.NoLowMandatoryLabelImages = 1;
   img.PreferSystem32Images = 1;
   PROCESS_MITIGATION_EXTENSION_POINT_DISABLE_POLICY ext{};
-  ext.DisableExtensionPoints = 1;   // no AppInit DLLs, legacy IMEs or window hooks loaded into the engine
+  ext.DisableExtensionPoints = 1;
   PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY handles{};
   handles.RaiseExceptionOnInvalidHandleReference = 1;
   handles.HandleExceptionsPermanentlyEnabled = 1;
@@ -278,4 +264,4 @@ std::string to_json(const Status& s) {
          ",\"seccomp\":" + b(s.seccomp) + "}";
 }
 
-}  // namespace engine_sandbox
+}

@@ -1,13 +1,9 @@
 'use strict';
-// The rules around the engine: one queue for wallet calls (stopSyncing skips it to reach a running sync), and
-// sends in two steps, where relayPrepared needs the review's token and a fresh authorization (core/auth.js).
-// After the first PIN the wallet password stays in memory until quit, so sync goes on while locked.
 
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-// The page's send config must be a JSON object of at most 64 KiB before it goes to the engine.
 const txConfigShape = (j) => {
   if (typeof j !== 'string' || Buffer.byteLength(j) > 64 * 1024) return false;
   try { const v = JSON.parse(j); return v !== null && typeof v === 'object' && !Array.isArray(v); } catch (_) { return false; }
@@ -20,7 +16,6 @@ const { Combine } = require('./combine');
 const V2 = new Set(['ZPH', 'ZSD', 'ZRS', 'ZYS']);
 const PREPARED_TTL = 180_000;
 const SAVE_EVERY = 10 * 60_000;
-// What the engine accepts in open_data (engine/aeolus_engine_main.cpp).
 const MAX_KEYS_B64 = 1 << 20;
 const MAX_CACHE_B64 = 62 << 20;
 
@@ -100,7 +95,6 @@ class WalletPlugin {
     this.vault.update({ wallet_password_wrapped: vaultkey.wrap(secret, this.sessionPw), wallet_password: undefined, held: undefined });
   }
 
-  /** Keeps the page's old secrets until enrollSendPin() has moved the wallet key to the new PIN. */
   holdSecrets(pinMode) {
     if (!this.wrapped || !this._unlocked) throw new Error('Wallet is locked — enter your PIN');
     const held = { zw_pin_mode: pinMode };
@@ -109,7 +103,6 @@ class WalletPlugin {
     return { ok: true };
   }
 
-  /** While 'held' exists, a PIN change was cut short and the old PIN counts. */
   restoreHeld() {
     const held = this.vault.get('held');
     if (held) this.page.update(held);
@@ -160,7 +153,6 @@ class WalletPlugin {
       const now = Date.now();
       if (now - this.lastProgress < 500 && e.height < e.endHeight) return;
       this.lastProgress = now;
-      // The core forgets a stop that arrives before its scan starts, so repeat it.
       if (this.stopRequested) this.engine.call('stop_syncing').catch(() => {});
     }
     if (e.type === 'balancesChanged' && !V2.has(e.a3)) return;
@@ -173,8 +165,8 @@ class WalletPlugin {
     return this._serial(async () => {
       await this._selfTest();
       if (!config) throw new Error('No wallet config');
-      const password = this._vaultPassword();   // throws while a wrapped wallet has had no PIN this run
-      // The page opens the wallet again after a failed sync. Closing it here would end a combine.
+      const password = this._vaultPassword();
+      // closing it would end the combine
       if (this.combine.running && this.open) {
         const info = await this.engine.call('info');
         if (expectAddress && expectAddress === info.address && !info.viewOnly) {
@@ -184,7 +176,7 @@ class WalletPlugin {
       }
       await this._closeNow();
       this.wiped = false;
-      const uri = (config.server && config.server.uri) || this.nodeUrl || 'https://node.lateo.dev:443';   // never open without a node
+      const uri = (config.server && config.server.uri) || this.nodeUrl || 'https://node.lateo.dev:443';
       const mnemonic = String(config.mnemonic || '').trim();
       const wantSpend = !!mnemonic;
       const restoreHeight = Math.max(0, Number(config.restoreHeight) || 0);
@@ -205,8 +197,7 @@ class WalletPlugin {
         } catch (e) {
           try { await this.engine.call('close'); } catch (_) {}
           this.open = false;
-          // The engine died instead of refusing the files: rebuild only if it happens again. The old files stay
-          // until the new wallet is saved over them.
+          // keep the old files until the new wallet is saved
           if (!e.answered && !this.openFailed) { this.openFailed = true; throw e; }
           this.openFailed = false;
         }
@@ -233,7 +224,7 @@ class WalletPlugin {
 
   setDaemon({ url = '' }) {
     return this._serial(async () => {
-      const to = url || this.nodeUrl;   // read when it runs: a node picked meanwhile must not be undone
+      const to = url || this.nodeUrl;
       if (this.open && to) await this._connect(to);
       return { ok: true };
     });
@@ -241,13 +232,11 @@ class WalletPlugin {
 
   setListener() { return { ok: true }; }
 
-  /** The engine forgets a stop that comes before it starts reading blocks, so a stop is repeated until the call ends. */
   async _scan(method, params, wantStop = () => this.stopRequested) {
     const timer = setInterval(() => { if (wantStop()) this.engine.call('stop_syncing').catch(() => {}); }, this.stopRepeat);
     try { return await this.engine.call(method, params); } finally { clearInterval(timer); }
   }
 
-  /** A long sync is paused and saved now and then, or a crash or a quick quit would lose hours of it. */
   async _syncAndSave() {
     for (;;) {
       const start = Date.now();
@@ -264,15 +253,13 @@ class WalletPlugin {
   sync() {
     const stops = this.stops;
     return this._serial(async () => {
-      if (stops !== this.stops) return { ok: true };   // stopped while it was waiting
+      if (stops !== this.stops) return { ok: true };
       this.stopRequested = false;
       try {
         if (!this.open) throw new Error('No wallet');
         let r;
         try { r = await this._syncAndSave(); }
         catch (e) {
-          // The local gateway port can change (Tor mode switch, gateway restart): point the engine at
-          // the current one and try once more, so the user never has to reconnect by hand.
           if (!/not connected|no connection/i.test(String(e && e.message))) throw e;
           await this._connect(this.nodeUrl || 'https://node.lateo.dev:443');
           if (this.stopRequested) return { ok: true };
@@ -351,8 +338,6 @@ class WalletPlugin {
       ok = this.auth.verify(secret);
       if (ok) this._wrapWith(secret);
     } else {
-      // Nothing native to check against (wallet older than the send PIN): the page checks it and
-      // enrollSendPin() wraps the password right after. Not counted as a success here.
       return { ok: true, unverified: true };
     }
     if (ok) {
@@ -381,7 +366,7 @@ class WalletPlugin {
     this._unlocked = false;
     this.auth.disarm();
     if (this.combine.dropReview() || this.prepared) {
-      this.prepared = null;   // a prepared send can't be relayed any more; drop the engine's copy too
+      this.prepared = null;
       // a running combine keeps the batch it is building
       if (this.open && !this.combine.running) this.engine.call('discard_prepared').catch(() => {});
     }
@@ -390,13 +375,9 @@ class WalletPlugin {
     return { ok: true };
   }
 
-  isUnlocked() { return { unlocked: this._unlocked, sessionReady: this.sessionReady }; }
-
   enrollSendPin({ pin = '', oldPin = '' }) {
     const secret = String(pin), old = String(oldPin);
-    // A wrapped wallet is re-wrapped only while unlocked (after unlock() passed its limiter), so
-    // this call can never be used to test PINs or to open the wallet key. The old PIN is still
-    // checked by auth.enroll(), under the send limiter.
+    // must not become a way to test PINs
     if (this.wrapped && !(this._unlocked && this.sessionPw)) return { ok: false, reason: 'locked' };
     const r = this.auth.enroll(secret, old);
     if (r && r.ok) {
@@ -404,7 +385,7 @@ class WalletPlugin {
         if (this.wrapped) this.auth.adopt(old);
         throw e;
       }
-      try { this.guard.clear(); } catch (_) {}   // the change is final now, so it must not report a failure
+      try { this.guard.clear(); } catch (_) {}
       this._unlocked = true;
       this.pinThisRun = true;
     }
@@ -499,7 +480,6 @@ class WalletPlugin {
     return this._serial(async () => { await this._closeNow(); return { ok: true }; });
   }
 
-  /** Removes the stored wallet files only; the page rebuilds them from the seed. */
   async clearCache() {
     this.stopSyncing();
     return this._serial(async () => {
@@ -511,7 +491,7 @@ class WalletPlugin {
     });
   }
 
-  // The secrets go at once and only once: a wallet made while the old one still closes keeps its own.
+  // a wallet made meanwhile keeps its own secrets
   async wipe() {
     this.wiped = true;
     this.combine.close();

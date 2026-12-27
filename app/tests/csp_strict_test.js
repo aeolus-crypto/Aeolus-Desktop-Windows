@@ -1,4 +1,3 @@
-// Run: JSDOM_DIR=<path to jsdom> node csp_strict_test.js <www/index.html> <strict index.html> <aeolus-handlers.js> <aeolus-app.js>
 const fs = require('fs');
 const { JSDOM } = require(process.env.JSDOM_DIR || 'jsdom');
 

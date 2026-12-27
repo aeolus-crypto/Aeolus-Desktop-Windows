@@ -1,5 +1,4 @@
 'use strict';
-// The whole bridge: nothing else of Node or Electron reaches the page.
 
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -10,7 +9,7 @@ const METHODS = [
   'prepareCombine', 'startCombine', 'stopCombine',
   'closeWallet', 'wipe', 'holdSecrets', 'httpPost', 'torStart', 'torStatus',
   'startBackgroundSync', 'stopBackgroundSync', 'setPaymentAlerts', 'getBgLog',
-  'unlock', 'lock', 'isUnlocked',
+  'unlock', 'lock',
 ];
 
 const call = (ch, ...a) => ipcRenderer.invoke(ch, ...a).catch((e) => {
@@ -36,7 +35,6 @@ const SecureStorage = {
 };
 
 contextBridge.exposeInMainWorld('Capacitor', {
-  isNativePlatform: () => true,
   getPlatform: () => 'electron',
   Plugins: { ZephyrWallet, SecureStorage },
 });
@@ -67,13 +65,10 @@ for (const ch of Object.keys(desktopListeners)) {
 
 contextBridge.exposeInMainWorld('AeolusDesktop', {
   info: () => sh('desktopInfo'),
-  bioName: () => bio.name || 'Fingerprint',
   setTorMode: (m) => sh('setTorMode', m === 'all' || m === 'off' ? m : 'onion'),
   torInfo: () => sh('torInfo'),
-  nodeSecurity: () => sh('nodeSecurity'),
   nodeKeys: () => sh('nodeKeys'),
   trustNodeKey: (host, port, spki) => sh('trustNodeKey', { host: String(host), port: Number(port), spki: String(spki) }),
-  forgetNodeKey: (host, port) => sh('forgetNodeKey', { host: String(host), port: Number(port) }),
   cancelBiometric: () => sh('cancelBiometric'),
   minimize: () => sh('minimize'),
   maximize: () => sh('maximize'),

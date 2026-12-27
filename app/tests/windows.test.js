@@ -1,6 +1,4 @@
 'use strict';
-// Windows Hello and DPAPI are faked, so these run on any OS. The binary checks need a built app:
-// AEOLUS_WIN_DIR=<win-unpacked folder>.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -26,7 +24,6 @@ function fakeSafeStorage(available = true) {
   };
 }
 
-// A fake Windows Hello with one RSA-2048 key, signing like KeyCredential (PKCS#1 v1.5, SHA-256).
 function fakeHello(opts = {}) {
   let key = opts.key || null;
   const calls = [];
@@ -138,7 +135,6 @@ test('windows hello: a forged signature over the challenge fails', async () => {
   assert.ok(!win32.verifySignature(spki, ch, crypto.sign('sha256', ch, bad.privateKey)));
   assert.ok(!win32.verifySignature(spki, crypto.randomBytes(32), crypto.sign('sha256', ch, good.privateKey)));
   assert.ok(!win32.verifySignature(Buffer.from('junk'), ch, Buffer.alloc(256)));
-  // The enrolled public key, but another key's signature.
   let impl = fakeHello().run;
   const { p } = make({ run: (req) => impl(req) });
   await p.biometric.refresh();
@@ -209,7 +205,7 @@ const WIN = process.env.AEOLUS_WIN_DIR;
 test('windows binary: fuses read from Aeolus Wallet.exe', { skip: !WIN && 'set AEOLUS_WIN_DIR=<win-unpacked>' }, async () => {
   const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
   const w = await getCurrentFuseWire(path.join(WIN, 'Aeolus Wallet.exe'));
-  const on = (o) => w[o] === 49;   // '1' enabled, '0' disabled
+  const on = (o) => w[o] === 49;
   assert.ok(!on(FuseV1Options.RunAsNode), 'RunAsNode');
   assert.ok(!on(FuseV1Options.EnableNodeOptionsEnvironmentVariable), 'NODE_OPTIONS');
   assert.ok(!on(FuseV1Options.EnableNodeCliInspectArguments), 'inspect');

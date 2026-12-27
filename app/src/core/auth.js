@@ -1,6 +1,4 @@
 'use strict';
-// Send authorization. The verifier sits in its own sealed file that the page can't read or write, so an
-// injected script can't plant one for a secret it chose. The limiter is kept there too: restarting doesn't reset it.
 
 const crypto = require('crypto');
 const rule = require('./pinrule');
@@ -67,9 +65,6 @@ class NativeAuth {
     const l = this._lockedFor();
     if (l) return { ok: false, reason: 'locked', retryMs: l };
     if (!rule.valid(secret)) return { ok: false, reason: 'invalid' };
-    // A new secret must not be trivially guessable (111111, 123456, ...): it also wraps the wallet
-    // file. Re-enrolling the current secret (secret === oldSecret, first unlock after an update)
-    // is allowed, so an older wallet with such a PIN still gets its file key wrapped.
     if (rule.weak(secret) && secret !== oldSecret) return { ok: false, reason: 'weak' };
     if (this.enrolled) {
       if (!rule.valid(oldSecret) || !this._check(oldSecret)) {
@@ -88,7 +83,6 @@ class NativeAuth {
     this.s.update({ pepper, salt: salt.toString('base64'), verifier: 's1$' + N + '$' + tok.toString('base64'), fails: 0, lock_until: 0 });
   }
 
-  /** After a PIN change that was cut short: takes over the secret that opens the wallet key. */
   adopt(secret) { if (!this.verify(secret)) this._store(secret); }
 
   authorize(secret) {
@@ -104,7 +98,7 @@ class NativeAuth {
     return lm ? { ok: false, reason: 'locked', retryMs: lm } : { ok: false, reason: 'wrong' };
   }
 
-  /** Called by the shell only after a verified fingerprint prompt opened for "Confirm send". */
+  /* only after a verified fingerprint */
   armBioGrant() { this.bioGrantUntil = Date.now() + BIO_GRANT_MS; }
 
   authorizeBio() {

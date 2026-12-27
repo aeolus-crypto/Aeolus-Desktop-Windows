@@ -1,8 +1,3 @@
-<#
-  Builds the Aeolus Wallet installer from source on 64-bit Windows. See README.md for what to install first.
-    powershell -ExecutionPolicy Bypass -File .\build-windows.ps1
-  The wallet engine and Tor are compiled in WSL, unless they are already in app\resources\bin-win.
-#>
 $ErrorActionPreference = 'Stop'
 $App = Join-Path $PSScriptRoot 'app'
 $Bin = Join-Path $App 'resources\bin-win'
@@ -22,7 +17,6 @@ if (-not (Test-Engine)) {
   if (-not (Test-Engine)) { throw "The engine build finished but $Bin is incomplete." }
 }
 
-# npm.cmd, because the default Windows policy blocks npm.ps1.
 Push-Location $App
 try {
   Run npm.cmd ci --no-audit --no-fund

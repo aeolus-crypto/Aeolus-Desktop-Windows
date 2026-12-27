@@ -1,6 +1,4 @@
 'use strict';
-// The only way the app reaches a node: a loopback port per node, carried over verified TLS or Tor.
-// Nothing goes to a node in clear, and only hosts on the allowlist (nodes.js) can be reached.
 
 const net = require('net');
 const tls = require('tls');
@@ -8,8 +6,6 @@ const http = require('http');
 const crypto = require('crypto');
 const nodes = require('./nodes');
 
-// A hostile or broken node must not freeze the wallet engine (every wallet call waits behind a
-// stuck sync, including the save on quit) or flood its memory. Applied to each piped engine link:
 const LIMITS = {
   idleMs: 180_000,
   dripWindowMs: 20_000,
@@ -24,7 +20,7 @@ class Gateway {
   constructor({
     tor, pins, getTorMode, log = () => {},
     limits = {},
-    autoTrust = false,   // for 'ca-or-pin' nodes: accept and remember any key, also a changed one, without asking
+    autoTrust = false,   // accepts any key for 'ca-or-pin' nodes
     trustPolicy = nodes.trustPolicy, shippedPins = nodes.shippedPins,
   }) {
     this.autoTrust = !!autoTrust;
@@ -93,7 +89,7 @@ class Gateway {
         socket: sock,
         servername: up.host,
         minVersion: 'TLSv1.2',
-        rejectUnauthorized: false,      // checked below: CA chain, or the pinned key
+        rejectUnauthorized: false,      // checked below
         ca: [...tls.rootCertificates],
       });
       const timer = setTimeout(() => { t.destroy(); reject(new Error('TLS handshake timed out')); }, 30_000);
@@ -203,7 +199,7 @@ class Gateway {
       server.maxConnections = 32;
       await new Promise((res, rej) => { server.once('error', rej); server.listen(0, '127.0.0.1', res); });
       ent = this.servers.get(key);
-      if (ent) server.close();   // another call opened this one first
+      if (ent) server.close();
       else {
         ent = { server, port: server.address().port, conns };
         this.servers.set(key, ent);
@@ -220,7 +216,7 @@ class Gateway {
 
   async post(url, body, timeoutMs = 12_000) {
     const mode = this.getTorMode();
-    if (mode === 'all' || (mode === 'onion' && nodes.check(url).onion)) await this.tor.ready(60_000);   // Tor's start doesn't count towards the timeout
+    if (mode === 'all' || (mode === 'onion' && nodes.check(url).onion)) await this.tor.ready(60_000);
     const target = new URL(await this.dial(url));
     const c = nodes.check(url);
     return new Promise((resolve, reject) => {
@@ -251,19 +247,12 @@ class Gateway {
     });
   }
 
-  /** Closes every listener and open link, so nothing stays on the old route after a Tor change. */
   reset() {
     for (const { server, conns } of this.servers.values()) {
       try { server.close(); } catch (_) {}
       for (const c of conns || []) { try { c.destroy(); } catch (_) {} }
     }
     this.servers.clear();
-  }
-
-  info() {
-    const o = {};
-    for (const [h, s] of this.status) o[h] = s;
-    return o;
   }
 }
 

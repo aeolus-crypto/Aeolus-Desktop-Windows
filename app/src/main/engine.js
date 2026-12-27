@@ -1,6 +1,4 @@
 'use strict';
-// Client for the engine process: JSON lines over stdin and stdout. A broken reply kills the engine, so no call
-// waits forever. Wallet calls have no timeout because a sync can run for hours.
 
 const { spawn } = require('child_process');
 const { EventEmitter } = require('events');
@@ -87,7 +85,6 @@ class Engine extends EventEmitter {
         else if (m.ok === false) w.reject(Object.assign(new Error(typeof m.e === 'string' && m.e ? m.e.slice(0, 500) : 'engine error'), { answered: true }));
         else w.reject(new Error('Wallet engine sent a malformed reply'));
       };
-      // Line splitter with a size cap (readline has none), so an endless line can't grow memory forever.
       let buf = '';
       p.stdout.setEncoding('utf8');
       p.stdout.on('data', (chunk) => {
@@ -171,4 +168,4 @@ class Engine extends EventEmitter {
   }
 }
 
-module.exports = { Engine, METHODS };
+module.exports = { Engine };

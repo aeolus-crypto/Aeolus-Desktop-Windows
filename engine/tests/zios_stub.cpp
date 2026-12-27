@@ -1,5 +1,3 @@
-// Test double for zephyr_ios.h: lets the engine's protocol layer (aeolus_engine_main.cpp) and its
-// process hardening be built and tested without the Zephyr core. Never shipped.
 #include <csignal>
 #include <cstdlib>
 #include <cstring>
@@ -95,10 +93,6 @@ zios_wallet* zios_wallet_create(const char* cfg, char** err) {
   w->cfg = cfg;
   return w;
 }
-zios_wallet* zios_wallet_open(const char*, const char*, int, char** err) {
-  if (err) *err = dup("not in stub");
-  return nullptr;
-}
 zios_wallet* zios_wallet_open_data(const char* pw, int, const uint8_t* k, size_t kl, const uint8_t* c, size_t cl, char**) {
   auto* w = new zios_wallet;
   w->pw = pw;
@@ -116,7 +110,6 @@ int zios_wallet_get_data(zios_wallet* w, const char* pw, uint8_t** k, size_t* kl
   std::memcpy(*c, w->cache.data(), *cl);
   return 0;
 }
-char* zios_wallet_primary_address(zios_wallet*, char**) { return dup("ZEPHYRstubaddress"); }
 char* zios_wallet_mnemonic(zios_wallet*, char**) { return dup("abandon \"quoted\" words\\ stub"); }
 int zios_wallet_close(zios_wallet* w, int, char**) { delete w; return 0; }
 int zios_wallet_set_listener(zios_wallet* w, const zios_listener* l, char**) {
@@ -130,7 +123,7 @@ int zios_wallet_set_daemon(zios_wallet* w, const char* uri, const char*, const c
 char* zios_wallet_sync(zios_wallet* w, char**) {
   if (w->l.on_progress) {
     w->l.on_progress(w->l.ctx, 10, 0, 20, 0.5);
-    w->l.on_progress(w->l.ctx, 10, 0, 20, 0.0 / 0.0);   // NaN must not reach the shell as NaN
+    w->l.on_progress(w->l.ctx, 10, 0, 20, 0.0 / 0.0);
   }
   if (w->l.on_output) w->l.on_output(w->l.ctx, 0, -1, "ab\"cd");
   return dup("{\"fetched\":1,\"receivedMoney\":false,\"height\":20}");

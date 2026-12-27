@@ -23,7 +23,6 @@
   window.copySeed = function () {
     var s = (typeof curWallet !== "undefined" && curWallet && curWallet.mnemonic) || (W.wallet && W.wallet.mnemonic);
     if (!s) { note('No seed'); return; }
-    // Clipboard managers keep a history: ask twice.
     if (Date.now() - _seedCopyArmed > 6000) {
       _seedCopyArmed = Date.now();
       note('Writing the words on paper is safer: Windows clipboard history (Win+V) can keep a copy and sync it online. Click Copy again to copy anyway.', 6000);
@@ -60,7 +59,7 @@
     var r = await orig.apply(this, a);
     call(function () { D.clearSeedClipboard && D.clearSeedClipboard(); });
     var st = $('imp-seed-status');
-    if (st && !st.textContent) {   // imported (a failure leaves its message there): don't leave the words on the page
+    if (st && !st.textContent) {
       var ta = $('imp-seed'); if (ta) ta.value = '';
       document.querySelectorAll('#page-import-seed input.stxt').forEach(function (x) { x.value = ''; });
     }

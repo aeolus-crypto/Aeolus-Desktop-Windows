@@ -20,7 +20,7 @@ const privacy = require('../core/privacy');
 
 app.setName('Aeolus Wallet');
 if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
-  // The name the app had in v1.0. Existing wallets are in this folder.
+  // existing wallets are in this folder
   app.setPath('userData', path.join(process.env.LOCALAPPDATA, 'Aeolus Desktop'));
   app.setAppUserModelId('com.aeolus.wallet.desktop');
 }
@@ -28,7 +28,6 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 guardShell(app);
 
-// The page is served from app://aeolus/ (a standard, secure origin: crypto.subtle works, no file://).
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: false } }]);
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -60,8 +59,7 @@ function setUp() {
   const authStore = new SealedStore(sealer, 'auth');
   const auth = new NativeAuth(authStore, biometricOn);
   const tor = new Tor({ binary: platform.torBinary(), dataDir: platform.paths.tor, log, onChange: () => { if (ctx) applyProxy(); } });
-  // Default 'off': Tor only runs when the user turns it on in Settings.
-  // settings.get and not sget: a file that can't be read for a moment must not count as "no choice made" and reset it.
+  // not sget: a read error must not reset the choice
   try { if (settings.get('tor_default_v2') !== true) settings.update({ tor_mode: 'off', tor_default_v2: true }); } catch (e) { log('settings: ' + e.message); }
   const torMode = torModeReader(settings);
   const pins = new SealedStore(sealer, 'pins');
@@ -80,7 +78,7 @@ function setUp() {
     stores: [settings, authStore, pins, vault, secure],
     onWipe: () => wipeAll(),
     onCombine: (e) => {
-      ctx.alerts.markOwn(e.unsure ? e.hashes.concat(e.unsure) : e.hashes);   // no "Payment received" for these
+      ctx.alerts.markOwn(e.unsure ? e.hashes.concat(e.unsure) : e.hashes);
       keepAwake(e.state === 'start' || e.state === 'batch');
     },
     dataDir: platform.paths.data,
@@ -109,7 +107,6 @@ function setUpBackground(sget, sealer, engine, wallet) {
     wallet,
     enabled: () => sget('bg_sync') !== false,
     isLocked,
-    // Only after the first PIN entry of this run.
     sessionReady: () => (typeof wallet.sessionReady === 'boolean' ? wallet.sessionReady : unlockedOnce),
     log,
     onStatus: updateTray,
@@ -212,7 +209,6 @@ function fromOurPage(e) {
   return win && e.sender === win.webContents && f && f === win.webContents.mainFrame && /^app:\/\/aeolus\//.test(f.url);
 }
 
-// A combine can take an hour, so the computer doesn't go to sleep by itself meanwhile. The screen still does.
 let awakeId = null;
 function keepAwake(on) {
   if (on === (awakeId !== null)) return;
@@ -243,7 +239,6 @@ const ZW_METHODS = {
   getReserveInfo: (w) => w.getReserveInfo(),
   enrollSendPin: (w, a) => {
     const r = w.enrollSendPin(a);
-    // The page saves the wallet right after this; Chromium would keep that in memory for seconds.
     setTimeout(flushPage, 300);
     return r;
   },
@@ -264,12 +259,11 @@ const ZW_METHODS = {
   holdSecrets: async (w, a) => w.holdSecrets(['pin8', 'pass'].includes(a.pinMode) ? a.pinMode : 'pin'),
   unlock: async (w, a) => {
     const r = await w.unlock(a);
-    if (r && r.ok) ctx.platform.biometric.cancel();   // the PIN was typed while the prompt was open
+    if (r && r.ok) ctx.platform.biometric.cancel();
     if (r && r.reason === 'wiped') pushBio();
     return r;
   },
   lock: (w) => w.lock(),
-  isUnlocked: async (w) => w.isUnlocked(),
   httpPost: (w, a) => w.httpPost(a),
   torStart: (w) => { if (ctx.torMode() === 'off') throw new Error('Tor is off. Turn it on in Settings → Tor.'); return w.torStart(); },
   torStatus: (w) => w.torStatus(),
@@ -326,7 +320,6 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
     }
     case 'showBiometricPrompt': {
       const send = arg === 'send';
-      // A finger can't open the wrapped wallet key: after a restart the PIN is needed once.
       if (!send && !ctx.wallet.sessionReady) {
         win.webContents.executeJavaScript("try{window._onBioResult(false,'pin_required')}catch(e){}");
         return 'pin_required';
@@ -388,7 +381,6 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
       if (unsaved) throw new Error('The Tor choice could not be saved. It is only active until you quit.');
       return m;
     }
-    case 'nodeSecurity': return ctx.gateway.info();
     case 'nodeKeys': return ctx.gateway.pendingKeys();
     case 'trustNodeKey': {
       const a = arg && typeof arg === 'object' ? arg : {};
@@ -396,10 +388,6 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
       ctx.gateway.reset();
       repointWallet();
       return r;
-    }
-    case 'forgetNodeKey': {
-      const a = arg && typeof arg === 'object' ? arg : {};
-      return ctx.gateway.forgetKey(String(a.host || ''), Number(a.port));
     }
     case 'torInfo': return { status: ctx.tor.status, progress: ctx.tor.progress };
     case 'minimize': win.minimize(); return true;
@@ -409,15 +397,13 @@ ipcMain.handle('shell', async (e, cmd, arg) => {
   }
 });
 
-// Not awaited: wallet calls queue behind a running sync, which can take hours.
 function repointWallet() {
   const w = ctx.wallet;
   if (w.open && w.nodeUrl) w.setDaemon({}).catch((e) => log('node change: ' + e.message));
 }
 
-// A mail link holds about 2,000 characters (Windows refuses longer ones), so the log goes on the clipboard.
 async function emailDebugLog(arg) {
-  const text = privacy.redact(String(arg || '').slice(0, 1_000_000));   // no addresses, txids, amounts or keys in mail
+  const text = privacy.redact(String(arg || '').slice(0, 1_000_000));
   const r = { copied: false, opened: false };
   try { await clipboard.writeText(text); r.copied = true; } catch (e) { log('copy failed: ' + e.message); }
   if (!r.copied) return r;
@@ -449,7 +435,7 @@ async function clearSensitiveClipboard(only) {
   }
   if (texts.size) await clearClipboardIf((t) => texts.has(t));
 }
-// Electron's clipboard reads are promises: compare the awaited text, never the return value.
+// reads are promises: compare the awaited text
 async function clearClipboardIf(match) {
   try { if (match(await clipboard.readText())) await clipboard.clear(); } catch (_) {}
 }
@@ -462,9 +448,9 @@ function clipWatch(on) {
   const poll = async () => {
     let t = '';
     try { t = await clipboard.readText(); } catch (_) {}
-    if (gen !== clipGen) return;   // the watch was stopped while this read was pending
+    if (gen !== clipGen) return;
     const last = clipHist[clipHist.length - 1];
-    t = privacy.isAddress(t.trim()) ? t.trim() : '';   // keep addresses only, never passwords or other text
+    t = privacy.isAddress(t.trim()) ? t.trim() : '';
     if (!last || last.text !== t) { clipHist.push({ text: t, t: Date.now() }); if (clipHist.length > 6) clipHist.shift(); }
   };
   poll();
@@ -473,25 +459,24 @@ function clipWatch(on) {
 }
 
 async function wipeAll() {
-  // Files sealed with a key that is gone can't be used again, and neither can the key file.
   if (ctx.sealer.unreadable) { for (const s of ctx.wallet.stores) s.clear(); ctx.sealer.destroy(); }
   ctx.secure.clear();
   const closed = ctx.wallet.wipe();
   ctx.alerts.clear();
   ctx.settings.set('bio_enabled', false);
   pushBio();
-  setTimeout(flushPage, 300);   // the page has just removed its own copy
+  setTimeout(flushPage, 300);
   await closed;
   return { ok: true };
 }
 
-// Always follow core/netpolicy.js: in 'all' mode a request must never go out directly, not even while Tor starts.
+// in 'all' mode nothing may go out directly
 let proxyQ = Promise.resolve();
 function applyProxy() {
   proxyQ = proxyQ.then(async () => {
     const ses = session.fromPartition('persist:aeolus');
     await ses.setProxy(proxyPlan(ctx.torMode(), ctx.tor.status, ctx.tor.socksPort));
-    try { await ses.closeAllConnections(); } catch (_) {}   // no kept-alive link survives a route change
+    try { await ses.closeAllConnections(); } catch (_) {}
   }).catch((e) => log('proxy: ' + e.message));
   return proxyQ;
 }
@@ -502,7 +487,6 @@ function createWindow() {
     const file = pageFile(WWW, req.url);
     return file ? net.fetch(file) : new Response('not found', { status: 404 });
   });
-  // The page gets the camera, for the QR scanner, and the clipboard.
   const clip = (perm, url) => (perm === 'clipboard-sanitized-write' || perm === 'clipboard-read') && /^app:\/\/aeolus(\/|$)/.test(url || '');
   ses.setPermissionRequestHandler((wc, perm, cb, details) => {
     const ok = clip(perm, details && details.requestingUrl) || perm === 'media' && details && (details.mediaTypes || []).every((t) => t === 'video') && /^app:\/\/aeolus\//.test(details.requestingUrl || '');
@@ -512,7 +496,6 @@ function createWindow() {
   ses.setDevicePermissionHandler(() => false);
   if (typeof ses.setDisplayMediaRequestHandler === 'function') ses.setDisplayMediaRequestHandler((_req, cb) => cb({}));
   ses.on('will-download', (e, item) => { e.preventDefault(); try { item.cancel(); } catch (_) {} });
-  // Nothing but our page and the two fiat-rate APIs the page's CSP allows.
   ses.webRequest.onBeforeRequest((d, cb) => {
     const ok = /^(app:\/\/aeolus\/|devtools:|data:|blob:)/.test(d.url) ||
       /^https:\/\/(api\.frankfurter\.dev|open\.er-api\.com)\//.test(d.url);
@@ -567,7 +550,7 @@ function createWindow() {
   });
   win.on('enter-full-screen', () => {
     win.webContents.send('win-state', 'full');
-    win.webContents.send('privacy', false);   // Windows sends this instead of 'restore' for a minimized full screen window
+    win.webContents.send('privacy', false);
   });
   win.on('leave-full-screen', () => win.webContents.send('win-state', 'normal'));
   win.on('minimize', () => {
@@ -579,7 +562,7 @@ function createWindow() {
   win.on('close', (e) => {
     if (quitting || !prefs().runInBackground) { quitting = true; return; }
     e.preventDefault();
-    clipWatch(false); clearSensitiveClipboard();   // nothing sensitive stays on the clipboard behind a hidden window
+    clipWatch(false); clearSensitiveClipboard();
     if (prefs().lockOnHide) ctx.autoLock.request('hidden');
     win.hide();
     if (!hideHintShown && Notification.isSupported()) {
@@ -605,7 +588,6 @@ app.whenReady().then(async () => {
   if (quitting) return;
   createWindow();
   createTray();
-  // The finger that opens the screen lock must not also open the wallet.
   const lockFor = (why) => { ctx.platform.biometric.cancel(); ctx.autoLock.request(why); };
   let wake = null;
   powerMonitor.on('suspend', () => { clearTimeout(wake); ctx.wallet.combine.sleep(true); lockFor('suspend'); });
@@ -613,7 +595,7 @@ app.whenReady().then(async () => {
   powerMonitor.on('resume', () => {
     ctx.bg.kick(5_000);
     clearTimeout(wake);
-    wake = setTimeout(() => ctx.wallet.combine.sleep(false), 5_000);   // the network needs a moment
+    wake = setTimeout(() => ctx.wallet.combine.sleep(false), 5_000);
   });
 });
 
@@ -623,7 +605,7 @@ let shuttingDown = false, shutDown = false;
 app.on('before-quit', (e) => {
   quitting = true;
   if (shutDown || !ctx) return;
-  e.preventDefault();   // also for a second Ctrl+Q, which would cut off the save
+  e.preventDefault();
   if (shuttingDown) return;
   shuttingDown = true;
   clipWatch(false);

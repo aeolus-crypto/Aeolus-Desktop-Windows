@@ -1,4 +1,3 @@
-// Windows wording for the shared page. Loaded by the page before desktop.js and by the tests with require().
 (function (root, make) {
   if (typeof module === 'object' && module.exports) module.exports = make(); else root.AeolusOS = make();
 })(typeof self !== 'undefined' ? self : this, function () {
@@ -18,7 +17,6 @@
     bioUnlock: 'Unlock with Windows Hello',
   };
 
-  // The shared page says "fingerprint"; Windows Hello can also be a face or a PIN.
   function say(text) {
     if (typeof text !== 'string') return text;
     return text
