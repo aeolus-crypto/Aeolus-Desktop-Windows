@@ -63,7 +63,6 @@ MAP="-ffile-prefix-map=/src=. -ffile-prefix-map=$BLD=deps -ffile-prefix-map=/tmp
 HARD="-O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2"
 TC=/src/windows/mingw64.cmake
 export PKG_CONFIG_LIBDIR="$P/lib/pkgconfig" PKG_CONFIG_PATH=""
-# raise DEPS_RECIPE when the steps below change
 DEPS_RECIPE=1
 STAMP="$P/.complete-$( (cat /src/windows/deps-win.env; echo $DEPS_RECIPE) | sha256sum | cut -c1-16)"
 

@@ -20,7 +20,6 @@ const privacy = require('../core/privacy');
 
 app.setName('Aeolus Wallet');
 if (process.platform === 'win32' && process.env.LOCALAPPDATA) {
-  // existing wallets are in this folder
   app.setPath('userData', path.join(process.env.LOCALAPPDATA, 'Aeolus Desktop'));
   app.setAppUserModelId('com.aeolus.wallet.desktop');
 }
@@ -59,7 +58,6 @@ function setUp() {
   const authStore = new SealedStore(sealer, 'auth');
   const auth = new NativeAuth(authStore, biometricOn);
   const tor = new Tor({ binary: platform.torBinary(), dataDir: platform.paths.tor, log, onChange: () => { if (ctx) applyProxy(); } });
-  // not sget: a read error must not reset the choice
   try { if (settings.get('tor_default_v2') !== true) settings.update({ tor_mode: 'off', tor_default_v2: true }); } catch (e) { log('settings: ' + e.message); }
   const torMode = torModeReader(settings);
   const pins = new SealedStore(sealer, 'pins');
@@ -435,7 +433,6 @@ async function clearSensitiveClipboard(only) {
   }
   if (texts.size) await clearClipboardIf((t) => texts.has(t));
 }
-// reads are promises: compare the awaited text
 async function clearClipboardIf(match) {
   try { if (match(await clipboard.readText())) await clipboard.clear(); } catch (_) {}
 }
@@ -470,7 +467,6 @@ async function wipeAll() {
   return { ok: true };
 }
 
-// in 'all' mode nothing may go out directly
 let proxyQ = Promise.resolve();
 function applyProxy() {
   proxyQ = proxyQ.then(async () => {

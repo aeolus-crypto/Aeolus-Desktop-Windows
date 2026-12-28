@@ -28,7 +28,6 @@ namespace engine_sandbox {
 #if defined(__linux__)
 namespace {
 
-// async-signal-safe, no process data
 void write_fixed(const char* s) {
   size_t n = std::strlen(s);
   while (n > 0) {
@@ -50,7 +49,6 @@ void on_fatal(int sig) {
 }
 
 [[noreturn]] void on_terminate() {
-  // e.what() could carry a secret
   write_fixed("aeolus-engine: unhandled exception, exiting without a dump\n");
   _exit(128 + SIGABRT);
 }
@@ -198,11 +196,10 @@ bool set_policy(PROCESS_MITIGATION_POLICY kind, T& policy) {
   return SetProcessMitigationPolicy(kind, &policy, sizeof policy) != 0;
 }
 
-}  // namespace
+}
 
 void harden_process(Status& s) {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
-  // MinGW's werapi.h does not compile as C++
   bool wer_off = false;
   if (HMODULE wer = LoadLibraryExW(L"wer.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
     using Exclude = HRESULT(WINAPI*)(PCWSTR, BOOL);
@@ -214,7 +211,8 @@ void harden_process(Status& s) {
   }
   using SetFlags = HRESULT(WINAPI*)(DWORD);
   if (auto sf = reinterpret_cast<SetFlags>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "WerSetFlags")))) {
-    sf(0x20 /* WER_FAULT_REPORTING_NO_UI */);
+    constexpr DWORD kFaultReportingNoUi = 0x20;
+    sf(kFaultReportingNoUi);
   }
   s.dumpable_off = wer_off;
   signal(SIGABRT, [](int) { TerminateProcess(GetCurrentProcess(), 128 + 6); });
@@ -223,7 +221,6 @@ void harden_process(Status& s) {
   s.crash_handler = true;
   _setmode(0, _O_BINARY);
   _setmode(1, _O_BINARY);
-  // never from the current directory or a share
   SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
   SetDllDirectoryW(L"");
 }
@@ -249,7 +246,7 @@ void lock_down(Status& s) {
   s.seccomp = a && b && c;
 }
 
-#else  // other systems: nothing here
+#else
 
 void harden_process(Status&) {}
 void enter_thread() {}

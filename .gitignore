@@ -1,4 +1,3 @@
-# build output and dependencies
 node_modules/
 app/build/
 app/dist/
@@ -19,7 +18,6 @@ windows/work/
 Thumbs.db
 *.log
 
-# wallet files and secrets
 *.keys
 *.wallet
 wallet/

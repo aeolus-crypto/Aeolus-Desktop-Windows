@@ -1,5 +1,4 @@
 #!/bin/sh
-# Run from a trusted network.
 set -eu
 for hp in remote-node.zephyrprotocol.com:17767 nodes.hashvault.pro:17767; do
   host=${hp%:*}

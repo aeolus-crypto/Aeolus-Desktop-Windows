@@ -7,7 +7,7 @@ const BATCH = 120;
 const ASSETS = new Set(['ZPH', 'ZSD', 'ZRS', 'ZYS']);
 const REVIEW_TTL = 180_000;
 const MAX_FAILURES = 3;
-const UNCERTAIN = new Set([16, 20]);
+const MAY_BE_SENT = new Set([16, 20]);
 
 const text = (e) => String((e && e.message) || e);
 const isDecoyRefusal = (e, c) => e.code === 16 && !!c && !!c.hash && text(e).includes(c.hash) && /anity check failed/.test(text(e));
@@ -36,7 +36,7 @@ class Combiner {
 
   async build() {
     this.current = null;
-    if (this.coins && this.joined >= this.coins) return false;   // never more than was confirmed
+    if (this.coins && this.joined >= this.coins) return false;
     const all = (await this.call('coins', { asset: this.asset })).amounts.map(BigInt).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     if (!this.coins) this.limit = Combiner.limitFor(all);
     const small = this.limit ? all.filter((a) => a < this.limit) : all;
@@ -195,7 +195,6 @@ class Combine {
     if (this.run !== c) return;
     if (!w.open || c.stopping) return this._end(c, 'stopped');
     if (this.asleep) return this._rest(c);
-    // the engine holds one prepared transaction
     if (w.prepared && Date.now() - w.prepared.at < REVIEW_TTL) return this._next(c, this.waitMs);
     c.sending = false;
     let txs;
@@ -213,7 +212,7 @@ class Combine {
       if (c.sending) {
         c.sending = false;
         const refused = isDecoyRefusal(e, c.current);
-        if (refused || !e.answered || UNCERTAIN.has(e.code)) {
+        if (refused || !e.answered || MAY_BE_SENT.has(e.code)) {
           let freed = false;
           if (refused) { try { await this._call('abandon', { txid: c.current.hash }); freed = true; } catch (f) { w.log('combine: refused coins not freed: ' + text(f)); } }
           if (this.run !== c) return;
@@ -231,7 +230,7 @@ class Combine {
       w.log('combine problem, trying again: ' + why);
       return this._next(c, this.retryMs * c.failures);
     }
-    if (this.run !== c) return;          // wallet closed or deleted
+    if (this.run !== c) return;
     c.sentBatch(txs);
     c.sending = false;
     this._event(c, 'batch');

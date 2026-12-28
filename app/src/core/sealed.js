@@ -6,7 +6,6 @@ const crypto = require('crypto');
 
 const MAGIC = Buffer.from('AEO1');
 
-// antivirus can lock a file for a moment
 function retryBusy(fn) {
   for (let i = 0; ; i++) {
     try { return fn(); } catch (e) {

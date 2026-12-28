@@ -2,7 +2,6 @@
   if (typeof module === 'object' && module.exports) module.exports = make(); else root.AeolusOS = make();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  // Must match strongBackend() in platform/index.js.
   function keysProtected(backend) { return backend === 'dpapi'; }
 
   var words = {

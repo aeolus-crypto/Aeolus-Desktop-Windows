@@ -52,7 +52,6 @@ class Tor {
     const args = [
       '-f', process.platform === 'win32' ? 'NUL' : '/dev/null',
       '--ignore-missing-torrc',
-      // or Tor reads another torrc-defaults
       '--defaults-torrc', path.join(this.dataDir, 'no-torrc-defaults'),
       '--DataDirectory', this.dataDir,
       '--SocksPort', '127.0.0.1:auto IsolateDestAddr',

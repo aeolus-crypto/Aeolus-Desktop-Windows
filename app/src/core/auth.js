@@ -98,7 +98,6 @@ class NativeAuth {
     return lm ? { ok: false, reason: 'locked', retryMs: lm } : { ok: false, reason: 'wrong' };
   }
 
-  /* only after a verified fingerprint */
   armBioGrant() { this.bioGrantUntil = Date.now() + BIO_GRANT_MS; }
 
   authorizeBio() {

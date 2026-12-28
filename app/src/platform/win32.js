@@ -17,8 +17,6 @@ try {
   $null = [Windows.Security.Cryptography.CryptographicBuffer, Windows.Security.Cryptography, ContentType = WindowsRuntime]
   $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + '`' + String.raw`1' } | Select-Object -First 1
-  # The Hello dialog can open behind the wallet window, so -Raise brings it forward while waiting. No timer
-  # callback: a script block on a thread without a runspace ends PowerShell.
   function Await($op, [Type]$t, [switch]$Raise) {
     $task = $asTask.MakeGenericMethod($t).Invoke($null, @($op))
     while (-not $task.Wait(250)) {
@@ -130,7 +128,7 @@ function create({ app, safeStorage, resourcesBin, runHello }) {
     torBinary() {
       const bundled = path.join(resourcesBin, 'tor.exe');
       try { fs.accessSync(bundled, fs.constants.R_OK); return bundled; } catch (_) {}
-      return null;   // never a tor.exe from PATH
+      return null;
     },
 
     helpers: { powershell: powershellPath() },
@@ -172,7 +170,6 @@ function create({ app, safeStorage, resourcesBin, runHello }) {
         return 'ok';
       },
 
-      // never enrolls
       async verify() {
         if (!helloSupported) return 'unavailable';
         const known = storedKey();
@@ -183,7 +180,6 @@ function create({ app, safeStorage, resourcesBin, runHello }) {
         if (st !== 'ok') return st;
         const pub = Buffer.from(String(r.pub || ''), 'base64');
         const sig = Buffer.from(String(r.sig || ''), 'base64');
-        // Hello was reset
         if (!crypto.timingSafeEqual(crypto.createHash('sha256').update(pub).digest(),
           crypto.createHash('sha256').update(known).digest())) return 'invalidated';
         return verifySignature(known, challenge, sig) ? 'ok' : 'failed';

@@ -47,7 +47,7 @@ To run from source after a build: `cd app`, then `npm start`.
 |---|---|
 | `app/` | The Electron app, its tests and packaging |
 | `engine/` | `aeolus-engine`, the helper process that holds the keys. It links zephyr-wallet-ffi, built from the commits in `windows/engine-win.env` |
-| `windows/` | Build scripts for the engine and Tor, and the release signing script |
+| `windows/` | Build scripts for the engine and Tor, and the release signing script. Its GPG key is in `%APPDATA%\gnupg`: back that up offline and never upload it. Raise `DEPS_RECIPE` in `build_windows.sh` when the steps for the libraries change |
 
 Run the tests with `cd app`, `npm ci` and `npm test`. `app/tests/real` runs the app's main process with the real engine
 on a private stagenet, see the Build workflow. Its helper is built with `-DAEOLUS_TEST_STAGENET=ON`, which a release never has.

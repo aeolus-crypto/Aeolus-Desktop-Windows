@@ -48,7 +48,6 @@ void wipe(std::string& s) {
   s.clear();
 }
 
-// wipes the old buffer
 void append(std::string& dst, const char* p, size_t n) {
   if (dst.size() + n > dst.capacity()) {
     std::string bigger;
@@ -85,7 +84,6 @@ void write_secret_line(std::string& s) {
   wipe(s);
 }
 
-// sized up front: no copies of secrets
 std::string quote(const char* s, size_t n) {
   size_t len = 2;
   for (size_t i = 0; i < n; i++) {
@@ -233,7 +231,6 @@ int64_t ival(const Val& p, const char* k) {
   return n;
 }
 
-// loopback only: the gateway does TLS
 bool loopback_uri(const char* u, size_t n) {
   static const char kPrefix[] = "http://127.0.0.1:";
   const size_t pl = sizeof kPrefix - 1;

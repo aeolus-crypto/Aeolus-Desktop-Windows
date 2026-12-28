@@ -1,4 +1,3 @@
-# Back up %APPDATA%\gnupg offline and never upload it.
 param(
   [string]$PfxFile = '',
   [string]$CertThumbprint = ''
