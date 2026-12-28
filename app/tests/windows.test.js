@@ -226,7 +226,7 @@ test('windows binary: engine and tor are ASLR + DEP PE32+ files that import only
   }
 });
 
-test('windows binary: the engine keeps a wallet in a folder with other letters', { skip: !WIN && 'set AEOLUS_WIN_DIR=<win-unpacked>', timeout: 120_000 }, async (t) => {
+test('windows binary: the engine keeps a wallet in a folder with other letters, also through a junction', { skip: !WIN && 'set AEOLUS_WIN_DIR=<win-unpacked>', timeout: 120_000 }, async (t) => {
   const { Engine } = require('../src/main/engine');
   const e = new Engine(path.join(WIN, 'resources', 'bin', 'aeolus-engine.exe'));
   t.after(() => e.stop());
@@ -236,13 +236,16 @@ test('windows binary: the engine keeps a wallet in a folder with other letters',
   assert.deepStrictEqual(await e.call('selftest'), { ok: true });
   assert.ok(Object.entries(e.sandbox).every(([k, v]) => v === (k !== 'dumpable')), JSON.stringify(e.sandbox));
   const keys = await e.call('keys', { file: path.join(dir, 'k'), password: 'k' });
-  const w = { file: path.join(dir, 'w'), password: 'p' };
+  const link = dir + ' link';
+  fs.symlinkSync(dir, link, 'junction');
+  const w = { file: path.join(link, 'w'), password: 'p' };
   await e.call('create', { ...w, mnemonic: keys.mnemonic, restoreHeight: 900000 });
   assert.strictEqual((await e.call('info')).address, keys.address);
   await e.call('close');
   await assert.rejects(e.call('open', { ...w, password: 'x' }), (x) => x.code === 9);
   await e.call('open', w);
   assert.strictEqual((await e.call('node')).restoreHeight, 900000);
+  assert.ok(fs.existsSync(path.join(dir, 'w')));
 });
 
 test('windows binary: Windows holds the engine to its limits', { skip: !WIN && 'set AEOLUS_WIN_DIR=<win-unpacked>', timeout: 120_000 }, async (t) => {

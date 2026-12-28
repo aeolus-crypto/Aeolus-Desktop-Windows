@@ -263,8 +263,31 @@ test('the whole wallet on a private stagenet', { skip, timeout: 1_500_000 }, asy
     socks.close();
   });
 
+  await t.test('a node shorter than the start block never ends the scan, and a rescan has to reach the old height', async () => {
+    const x = start(), K = await x.w.createKeys(), tip = await node.height();
+    assert.ok(x.w.enrollSendPin({ pin: PIN }).ok);
+    await x.open(K.mnemonic, tip + 30, K.address);
+    const r = await x.w.sync();
+    assert.deepStrictEqual([r.unfinished, r.daemonSynced, r.height], [true, false, tip]);
+    await assert.rejects(x.send('ZPH', B.address, COIN), /still being scanned/);
+    await node.mine(40);
+    await node.pay(K.address, 'ZPH', COIN);
+    await node.mine(12);
+    await sync(x);
+    assert.strictEqual(sum(await x.w.getBalances(), 'ZPH'), COIN);
+    const was = await node.height();
+    await x.w.rescanWallet({ height: tip });
+    assert.strictEqual(x.w.scan.from, was);
+    await sync(x);
+    assert.strictEqual(sum(await x.w.getBalances(), 'ZPH'), COIN);
+    await x.quit();
+  });
+
   await t.test('upgrade: old files stay, and a kill while the wallet is made or scanned loses nothing', async () => {
-    const x = start({ dir: path.join(h.tmp(), 'J\u00fcrgen \u65e5\u672c \u0416') });
+    const real = path.join(h.tmp(), 'J\u00fcrgen \u65e5\u672c \u0416'), link = path.join(h.tmp(), 'link');
+    fs.mkdirSync(real);
+    fs.symlinkSync(real, link, 'junction');
+    const x = start({ dir: link });
     assert.ok(x.w.enrollSendPin({ pin: PIN }).ok);
     const old = ['keys.bin', 'cache.bin'].map((n) => path.join(x.w.dir, n));
     for (const f of old) fs.writeFileSync(f, 'old');
@@ -303,6 +326,7 @@ test('the whole wallet on a private stagenet', { skip, timeout: 1_500_000 }, asy
     await sync(z);
     assert.deepStrictEqual(await z.w.getBalances(), balA);
     untouched();
+    assert.ok(fs.existsSync(path.join(real, 'zephyr', 'wallet.zph')), 'written through the link');
     await z.quit();
   });
 
