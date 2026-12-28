@@ -1,7 +1,4 @@
 'use strict';
-// Runs the app's main process parts with the real engine against zephyrd-rs on a private stagenet.
-//   ZEPHYRD_RS_BIN       zephyrd-rs 0.9.3
-//   AEOLUS_TEST_ENGINE   aeolus-engine built with -DAEOLUS_TEST_STAGENET=ON
 const fs = require('fs');
 const os = require('os');
 const net = require('net');
@@ -11,7 +8,6 @@ const https = require('https');
 const crypto = require('crypto');
 const cp = require('child_process');
 const { execFileSync } = cp;
-// the app passes no environment on to the engine, but the test build needs the key of the test oracle
 const spawn = cp.spawn;
 cp.spawn = (bin, args, o) => spawn(bin, args, bin === process.env.AEOLUS_TEST_ENGINE ? Object.assign({}, o, { env: Object.assign({ AEOLUS_TEST_ORACLE_PUB: ORACLE_PUB }, o.env) }) : o);
 const { Sealer, SealedStore } = require('../../src/core/sealed');
@@ -22,13 +18,12 @@ const { WalletPlugin } = require('../../src/main/wallet');
 const { Combine } = require('../../src/main/combine');
 
 const NODE_BIN = process.env.ZEPHYRD_RS_BIN, ENGINE = process.env.AEOLUS_TEST_ENGINE;
-const NODE_URL = 'https://nodes.hashvault.pro:17767';     // a node with its own certificate, pinned by the gateway
+const NODE_URL = 'https://nodes.hashvault.pro:17767';
 const COIN = 1_000_000_000_000n;
 const PIN = '258147';
 const tmp = (n = 'aeo-real-') => fs.mkdtempSync(path.join(os.tmpdir(), n));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// the published test key of zephyr-oracle
 const ORACLE_PUB = '-----BEGIN PUBLIC KEY-----\nMFwwDQYJKoZIhvcNAQEBBQADSwAwSAJBAM1ukxRWG7rXJVAus4SzQTJuUOmcXsJo\n' +
   '8bK69OtFXELpq/vWPfzGe8lwjLt+euhlTgv46UuLNkJuSK16ywit7MMCAwEAAQ==\n-----END PUBLIC KEY-----\n';
 const ORACLE_N = BigInt('0xcd6e9314561bbad725502eb384b341326e50e99c5ec268f1b2baf4eb455c42e9abfbd63dfcc67bc9708cbb7e7ae8654e0bf8e94b8b36426e48ad7acb08adecc3');
@@ -73,7 +68,6 @@ async function startNode() {
   return { port, rpc, mine, pay, height: async () => (await rpc('get_info')).height, stop() { child.kill('SIGKILL'); oracle.close(); } };
 }
 
-// TLS in front of the node, as a real one has it. `hook(path, body)` may answer in its place or drop the connection.
 async function startFront(nodePort) {
   const dir = tmp('aeo-cert-'), key = path.join(dir, 'k.pem'), cert = path.join(dir, 'c.pem');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '3', '-subj', '/CN=self-signed'], { stdio: 'ignore' });
@@ -105,7 +99,6 @@ async function startFront(nodePort) {
 
 const fakePlatform = { seal: (b) => Buffer.from(b).map((x) => x ^ 0x5a), unseal: (b) => Buffer.from(b).map((x) => x ^ 0x5a) };
 
-// One start of the app on a data folder.
 function startApp(front, { dir = tmp(), engine = ENGINE, network = 'stagenet', tor = null, mode = 'off' } = {}) {
   const logs = [], events = [], news = [];
   const log = (s) => logs.push(s);

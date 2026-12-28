@@ -7,7 +7,7 @@ const BATCH = 120;
 const ASSETS = new Set(['ZPH', 'ZSD', 'ZRS', 'ZYS']);
 const REVIEW_TTL = 180_000;
 const MAX_FAILURES = 3;
-const UNCERTAIN = new Set([16, 20]);   // error numbers of the engine: it may be out
+const UNCERTAIN = new Set([16, 20]);
 
 const text = (e) => String((e && e.message) || e);
 const isDecoyRefusal = (e, c) => e.code === 16 && !!c && !!c.hash && text(e).includes(c.hash) && /anity check failed/.test(text(e));
@@ -214,16 +214,15 @@ class Combine {
         c.sending = false;
         const refused = isDecoyRefusal(e, c.current);
         if (refused || !e.answered || UNCERTAIN.has(e.code)) {
-          // the engine keeps the coins of a refused batch until it is abandoned
           let freed = false;
           if (refused) { try { await this._call('abandon', { txid: c.current.hash }); freed = true; } catch (f) { w.log('combine: refused coins not freed: ' + text(f)); } }
           if (this.run !== c) return;
-          if (!freed) return this._end(c, 'unsure', why);   // may be out: never retry
+          if (!freed) return this._end(c, 'unsure', why);
           try { c.smaller(c.current.inputs); } catch (f) { return this._end(c, 'error', text(f)); }
           w.log('combine: the node refused the batch, making smaller ones');
           return this._next(c);
         }
-        c.current = null;   // nothing was sent
+        c.current = null;
       }
       if (c.current) { try { await w.engine.call('discard_prepared'); } catch (_) {} }
       c.current = null;

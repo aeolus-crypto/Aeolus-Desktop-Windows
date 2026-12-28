@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Gets the engine sources at the pinned commits, the Rust toolchain and the crates of the lock file.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/windows/engine-win.env"
@@ -8,7 +7,6 @@ STAMP="$( (cat "$ROOT/windows/engine-win.env" "$ROOT/windows/fetch_engine.sh"; e
 if [ "$(cat "$WORK/engine-lib/.complete" 2>/dev/null)" = "$STAMP" ]; then exit 0; fi
 command -v rustup >/dev/null || { echo "rustup is missing. Install it from https://rustup.rs" >&2; exit 1; }
 
-# The server allows no git clone, only archives. The git tree hash proves that every file is that of the commit.
 source_at() {
   local DIR="$WORK/loki/$1" URL="$2" COMMIT="$3" TREE="$4" GOT
   if [ ! -e "$DIR" ]; then

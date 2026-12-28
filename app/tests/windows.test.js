@@ -245,7 +245,6 @@ test('windows binary: the engine keeps a wallet in a folder with other letters',
   assert.strictEqual((await e.call('node')).restoreHeight, 900000);
 });
 
-// asked of Windows, not of the engine
 test('windows binary: Windows holds the engine to its limits', { skip: !WIN && 'set AEOLUS_WIN_DIR=<win-unpacked>', timeout: 120_000 }, async (t) => {
   const { Engine } = require('../src/main/engine');
   const e = new Engine(path.join(WIN, 'resources', 'bin', 'aeolus-engine.exe'));

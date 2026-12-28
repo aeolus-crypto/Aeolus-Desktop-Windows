@@ -1,4 +1,3 @@
-// What the sandbox of this platform lets through, for tests only.
 #include <string>
 #include <thread>
 

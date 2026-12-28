@@ -102,7 +102,6 @@ if [ "$(cat $LIB/.complete 2>/dev/null)" != "$ENGINE_STAMP" ]; then
   cp "/tmp/engine-target/$RUST_TARGET/release/libzephyr_wallet_ffi.a" "$LIB/"
   cmp /src/windows/work/loki/zephyr-wallet-ffi/include/zephyr_wallet_ffi.h /src/engine/third_party/zephyr_wallet_ffi.h
   if [ -n "${AEOLUS_BUILD_TESTS:-}" ]; then
-    # a private test chain, no proof of work
     (cd /src/windows/work/loki/zephyr-rs && PATH="$RUST:$PATH" CFLAGS="$MAP" \
       cargo build --release --locked --offline --no-default-features --features std -p zephyr-node --target "$RUST_TARGET")
     cp "/tmp/engine-target/$RUST_TARGET/release/zephyrd-rs.exe" "$LIB/"
@@ -110,7 +109,7 @@ if [ "$(cat $LIB/.complete 2>/dev/null)" != "$ENGINE_STAMP" ]; then
   "$RUST/rustc" --version > "$LIB/rustc"
   echo "$ENGINE_STAMP" > "$LIB/.complete"
 fi
-helper() {   # <build folder> [cmake options]
+helper() {
   local B="$1"; shift
   cmake -S /src/engine -B "$B" -DCMAKE_TOOLCHAIN_FILE=$TC -DCMAKE_BUILD_TYPE=Release -DZEPHYR_FFI_LIB="$LIB/libzephyr_wallet_ffi.a" \
     -DCMAKE_CXX_FLAGS="$MAP" "$@" >/dev/null

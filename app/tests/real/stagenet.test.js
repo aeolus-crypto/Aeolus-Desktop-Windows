@@ -12,7 +12,6 @@ const sum = (b, a) => BigInt(b.total[a]);
 const free = (b, a) => BigInt(b.unlocked[a]);
 const view = (txs) => txs.map((t) => [t.hash, t.height, t.confirmed, t.failed, t.out ? [t.out.asset, t.out.amount, !!t.out.self] : null, t.in.map((x) => x.asset + x.amount)]);
 
-// Windows: every TCP and UDP socket of a process, asked for again and again
 function netstat(pid, saw) {
   let on = true;
   const { execFile } = require('child_process');
@@ -198,7 +197,6 @@ test('the whole wallet on a private stagenet', { skip, timeout: 1_500_000 }, asy
     await c.open(A.mnemonic, 0, A.address, { subaddresses: 2 });
     await sync(c);
     assert.deepStrictEqual(await c.w.getBalances(), balA);
-    // what an upgrade shows of sends and swaps made before it: refused ones aside, the same
     const seen = (v) => v.filter((x) => !x[3]).map((x) => JSON.stringify(x)).sort();
     assert.deepStrictEqual(seen(view((await c.w.getTxHistory()).txs)), seen(histA));
     Object.assign(a, a2);

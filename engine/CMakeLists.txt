@@ -1,4 +1,3 @@
-# Built by windows/build_windows.sh.
 cmake_minimum_required(VERSION 3.16)
 project(aeolus_engine CXX)
 
@@ -21,10 +20,8 @@ target_compile_definitions(aeolus-engine PRIVATE WIN32_LEAN_AND_MEAN _WIN32_WINN
 if(AEOLUS_TEST_STAGENET)
   target_compile_definitions(aeolus-engine PRIVATE AEOLUS_TEST_STAGENET)
 endif()
-# FORTIFY needs optimisation; undefine first so a distribution default doesn't clash with ours.
 target_compile_options(aeolus-engine PRIVATE -Wall -Wextra -fstack-protector-strong -Wformat -Werror=format-security
   $<$<NOT:$<CONFIG:Debug>>:-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=2>)
-# one file, so there is no DLL that could be replaced
 target_link_libraries(aeolus-engine PRIVATE "${ZEPHYR_FFI_LIB}" Threads::Threads
   kernel32 ntdll userenv ws2_32 dbghelp bcrypt advapi32 crypt32)
 target_link_options(aeolus-engine PRIVATE -static -Wl,--gc-sections

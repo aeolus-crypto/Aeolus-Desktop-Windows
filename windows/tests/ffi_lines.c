@@ -1,4 +1,3 @@
-/* Test program: each input line is a method, a tab and its JSON parameters; the reply is one line. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

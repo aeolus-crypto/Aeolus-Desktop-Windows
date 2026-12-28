@@ -16,12 +16,10 @@ const { Combine } = require('./combine');
 const ASSETS = ['ZPH', 'ZSD', 'ZRS', 'ZYS'];
 const PREPARED_TTL = 180_000;
 const DEFAULT_NODE = 'https://node.lateo.dev:443';
-// error numbers of the engine
 const NOT_FOUND = 8, WRONG_PASSWORD = 9, STORAGE = 10, DAEMON = 11, NO_WALLET = 18, BROKEN = 99;
-// a node sends up to 1000 blocks at a time, the first one already known
 const STEP = 999;
-const NODE_IDLE = 20_000;           // an idle connection may have died silently
-const LONG_SCAN = 720;              // blocks; older payments are no news
+const NODE_IDLE = 20_000;
+const LONG_SCAN = 720;
 const USES_NODE = new Set(['sync', 'rescan', 'node', 'prepare_txs', 'prepare_combine', 'relay_prepared', 'reserve_info']);
 const NEEDS_PIN = 'Enter your PIN or passphrase once, not your fingerprint, to set up your wallet for this version';
 const NO_SEED = 'The seed phrase saved on this computer could not be read. Your old wallet files are still here. Restore the wallet with your written seed phrase';
@@ -70,7 +68,7 @@ class WalletPlugin {
     this._unlocked = false;
     this.pinThisRun = false;
 
-    this._remove((n) => n.startsWith('keys-'));   // left by a crash
+    this._remove((n) => n.startsWith('keys-'));
     engine.on('exit', () => this._lost());
   }
 
@@ -83,11 +81,9 @@ class WalletPlugin {
   get walletFile() { return path.join(this.dir, 'wallet.zph'); }
   get scanFile() { return path.join(this.dir, 'scan.json'); }
   get hasWallet() { return fs.existsSync(this.walletFile); }
-  // files of 1.3.2 and older; only that version can read them, and they stay until the wallet is deleted
   get hasOldWallet() { return fs.existsSync(path.join(this.dir, 'keys.bin')); }
   get needsPin() { return !this.hasWallet && (this.wrapped || this.hasOldWallet); }
 
-  // Set before a wallet is made or reset, gone when it was scanned to the end. With `hold` the last known balance stays.
   get scan() {
     if (this._scan === undefined) {
       try { this._scan = Object.assign({ hold: true }, JSON.parse(fs.readFileSync(this.scanFile, 'utf8'))); } catch (e) {
@@ -175,7 +171,6 @@ class WalletPlugin {
     return mode === 'all' || nodes.isOnion(new URL(url).hostname);
   }
 
-  // The engine only ever talks to the local gateway, which does TLS, pinning and Tor.
   async _connect(url, { fresh = false, timeout = 0 } = {}) {
     if (!url) throw new Error('No node configured');
     const local = await this.gateway.localBase(url);
@@ -210,7 +205,6 @@ class WalletPlugin {
     this.emit(e);
   }
 
-  // tells the page that a long engine call is still at work
   async _busy(work) {
     const until = Date.now() + 600_000;
     const t = setInterval(() => { if (Date.now() < until) this.emit({ type: 'busy' }); }, 5000);
@@ -247,7 +241,6 @@ class WalletPlugin {
     });
   }
 
-  // false: there is no usable file, build it from the seed
   async _openStored(password, expectAddress) {
     if (!this.hasWallet) return false;
     for (let tries = 0; ; tries++) {
@@ -270,7 +263,6 @@ class WalletPlugin {
     return false;
   }
 
-  // Each step can be cut short: until the new file is complete, the next open starts here again.
   async _restore(password, config, expectAddress) {
     const mnemonic = String(config.mnemonic || '').trim();
     if (!mnemonic) throw new Error(this.byPin ? NO_SEED : NEEDS_PIN);
@@ -305,12 +297,11 @@ class WalletPlugin {
 
   setListener() { return { ok: true }; }
 
-  // One engine step. A node that is slow or hung up gets up to three more tries, with more time each.
   async _step(max = STEP) {
     for (let tries = 0; ; tries++) {
       try { return await this._call('sync', { max }); } catch (e) {
         if ((e.code !== DAEMON && e.code !== STORAGE) || this.stopRequested || tries >= 3) throw e;
-        if (e.code === STORAGE) {   // another program has the file open for a moment
+        if (e.code === STORAGE) {
           this.log('wallet file busy, trying again: ' + e.message);
           await pause(this.retryMs * (tries + 1));
           if (this.stopRequested) throw e;
@@ -437,7 +428,7 @@ class WalletPlugin {
   _query(m, node = false) {
     return this._serial(async () => {
       if (!this.open) throw new Error('No wallet');
-      if (this.scan && this.scan.hold && !node) return { scanning: true };   // not complete: the page keeps what it has
+      if (this.scan && this.scan.hold && !node) return { scanning: true };
       if (node) await this._connect(this.nodeUrl || DEFAULT_NODE);
       return this._call(m);
     });
@@ -592,7 +583,7 @@ class WalletPlugin {
       if (at.error || !at.daemonHeight) throw new Error(offline);
       if ((await this._nodeSynced()) === false) throw new Error('The node is still syncing. Nothing was changed, try again later');
       const from = at.height || at.restoreHeight;
-      h = Math.min(h, from, at.daemonHeight);    // starting higher would skip blocks
+      h = Math.min(h, from, at.daemonHeight);
       const before = this.scan;
       this._setScan({ hold: before ? before.hold : true });
       let r;
@@ -607,8 +598,6 @@ class WalletPlugin {
     });
   }
 
-  // The engine's rescan resets first and then scans to the end in one silent call. So it is stopped once it had time
-  // to reset, and the normal sync goes on.
   async _resetTo(height) {
     for (let wait = this.resetMs; ; wait *= 2) {
       const t = setTimeout(() => this.engine.call('stop_syncing').catch(() => {}), wait);
@@ -634,7 +623,6 @@ class WalletPlugin {
 
   closeWallet() { return this._closing(async () => { await this._closeNow(); return { ok: true }; }); }
 
-  // The last resort of a rescan. Files of older versions stay.
   clearCache() {
     return this._closing(async () => {
       await this._closeNow();
