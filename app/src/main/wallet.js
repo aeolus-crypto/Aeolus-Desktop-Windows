@@ -31,7 +31,7 @@ const START_TOO_HIGH = 'The start block of this wallet does not exist yet. Resca
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 class WalletPlugin {
-  constructor({ engine, gateway, tor, auth, vault, dataDir, emit, log, sealer = null, page = null, stores = [], onWipe = null, onCombine, onEvent = () => {} }) {
+  constructor({ engine, gateway, tor, auth, vault, dataDir, emit, log, sealer = null, page = null, stores = [], onWipe = null, onCombine, onAwake, onEvent = () => {} }) {
     this.engine = engine;
     this.gateway = gateway;
     this.tor = tor;
@@ -65,7 +65,7 @@ class WalletPlugin {
     this.stores = stores;
     this.page = page;
     this.onWipe = onWipe;
-    this.combine = new Combine(this, { onEvent: onCombine });
+    this.combine = new Combine(this, { onEvent: onCombine, onAwake });
     this.guard = new vaultkey.UnlockGuard(auth.s);
     this.sessionPw = null;
     this._unlocked = false;
@@ -221,7 +221,7 @@ class WalletPlugin {
       await this._selfTest();
       if (!config) throw new Error('No wallet config');
       const password = this._vaultPassword();
-      if (this.combine.running && this.open) {
+      if (this.combine.run && this.open) {
         const info = await this._call('info');
         if (expectAddress && expectAddress === info.address && !info.viewOnly) {
           await this._connect((config.server && config.server.uri) || this.nodeUrl);
@@ -499,9 +499,9 @@ class WalletPlugin {
   async lock() {
     this._unlocked = false;
     this.auth.disarm();
-    if (this.combine.dropReview() || this.prepared) {
+    if (this.prepared) {
       this.prepared = null;
-      if (this.open && !this.combine.running) this.engine.call('discard_prepared').catch(() => {});
+      if (this.open && !this.combine.run) this.engine.call('discard_prepared').catch(() => {});
     }
     for (const s of this.stores) { try { s.forget(); } catch (_) {} }
     if (this.sealer) this.sealer.forgetKey();
@@ -579,6 +579,7 @@ class WalletPlugin {
   prepareCombine(a) { return this.combine.prepare(a); }
   startCombine(a) { return this.combine.start(a); }
   stopCombine() { return this.combine.stop(); }
+  countSmallCoins() { return this.combine.count(); }
 
   async rescanWallet({ height = 0 }) {
     if (this.combine.running) throw new Error('Your coins are being combined. Stop that first, then rescan.');
