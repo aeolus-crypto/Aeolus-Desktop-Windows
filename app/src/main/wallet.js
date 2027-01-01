@@ -21,6 +21,8 @@ const BLOCKS_PER_STEP = 999;
 const NODE_IDLE_MS = 20_000;
 const LONG_SCAN_BLOCKS = 720;
 const FRESH_TIP_SECONDS = 7200;
+const FILE_HELD = /\(os error (5|32|33)\)/;
+const AGAIN_IF_HELD = new Set(['coins', 'prepare_combine', 'abandon']);
 const USES_NODE = new Set(['sync', 'rescan', 'node', 'prepare_txs', 'prepare_combine', 'relay_prepared', 'reserve_info']);
 const NEEDS_PIN = 'Enter your PIN or passphrase once, not your fingerprint, to set up your wallet for this version';
 const NO_SEED = 'The seed phrase saved on this computer could not be read. Your old wallet files are still here. Restore the wallet with your written seed phrase';
@@ -105,10 +107,15 @@ class WalletPlugin {
   _lost() { this.open = false; this.prepared = null; this.nodeLocal = ''; this.lastBalances = ''; }
 
   async _call(m, p) {
-    try { return await this.engine.call(m, p); } catch (e) {
-      if (e.code === NO_WALLET || e.code >= BROKEN) this._lost();
-      throw e;
-    } finally { if (USES_NODE.has(m)) this.nodeUsedAt = Date.now(); }
+    for (let tries = 1; ; tries++) {
+      try { return await this.engine.call(m, p); } catch (e) {
+        if (e.code === NO_WALLET || e.code >= BROKEN) this._lost();
+        if (e.code !== STORAGE || !FILE_HELD.test(e.message) || !AGAIN_IF_HELD.has(m) || tries > 3) throw e;
+        this.log('wallet file busy, trying again: ' + e.message);
+        await pause(this.retryMs * tries);
+        if (this.closing || !this.open) throw e;
+      } finally { if (USES_NODE.has(m)) this.nodeUsedAt = Date.now(); }
+    }
   }
 
   get unlocked() { return this._unlocked; }

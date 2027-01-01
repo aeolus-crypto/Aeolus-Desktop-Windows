@@ -30,6 +30,17 @@ function netstat(pid, saw) {
   return { stop: () => { on = false; return loop; } };
 }
 
+const hold = (file) => new Promise((res, rej) => {
+  const f = Buffer.from(file).toString('base64');
+  const p = require('child_process').spawn('powershell.exe', ['-NoProfile', '-Command', '$s=[IO.File]::Open([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("' + f +
+    '")),"Open","Read","Read"); [Console]::Out.WriteLine("held"); $null=[Console]::In.ReadLine(); $s.Close()'], { stdio: ['pipe', 'pipe', 'inherit'] });
+  p.stdout.once('data', () => res(() => new Promise((r) => { p.on('exit', r); p.stdin.end('\n'); })));
+  p.once('exit', () => rej(new Error('not held')));
+});
+const holdFor = async (file, ms) => { const free = await hold(file); setTimeout(free, ms); };
+const isRelay = (p) => /send_?raw_?transaction/.test(p);
+const refusal = { body: Buffer.from(JSON.stringify({ status: 'Failed', reason: 'tx sanity check failed', sanity_check_failed: true, not_relayed: false })) };
+
 test('the whole wallet on a private stagenet', { skip, timeout: 1_500_000 }, async (t) => {
   const node = await h.startNode(), front = await h.startFront(node.port);
   const apps = [];
@@ -141,7 +152,54 @@ test('the whole wallet on a private stagenet', { skip, timeout: 1_500_000 }, asy
     assert.strictEqual((await b.w.getTxHistory()).txs.filter((x) => x.failed).length, 2, 'refused ones are listed as failed');
   });
 
-  await t.test('combine: a lost answer ends as unsure and is not sent again', async () => {
+  await t.test('combine: hundreds of mined coins and five big ones, locked while the first batch is made', async (x) => {
+    const c = start(), C = await c.w.createKeys();
+    assert.ok(c.w.enrollSendPin({ pin: PIN }).ok);
+    await c.open(C.mnemonic, await node.height(), C.address);
+    await node.rpc('generateblocks', { amount_of_blocks: 420, wallet_address: C.address });
+    await node.mine(70);
+    await sync(c);
+    const coins = async () => (await c.engine.call('coins', { asset: 'ZPH' })).amounts.map(BigInt);
+    const one = (await coins())[0];
+    for (const n of [10n, 11n, 30n, 31n, 32n]) await c.send('ZPH', C.address, n * one);
+    await settle(c);
+    const all = await coins(), before = sum(await c.w.getBalances(), 'ZPH');
+    const many = all.length - 3, left = many - 260;
+    assert.ok(many > 270 && left <= 120 && all[4] >= 10n * one && all[5] < 2n * one, all.length + ' coins, biggest ' + all.slice(0, 6));
+    const prepare = () => c.w.prepareCombine({ asset: 'ZPH', nodeUrl: h.NODE_URL });
+    const at = [Date.now()];
+    let review = prepare();
+    await c.w.lock();
+    review = await review;
+    at.push(Date.now());
+    assert.deepStrictEqual([review.inputs, review.coins, review.batches], [20, many, 4]);
+    await assert.rejects(c.w.startCombine({ token: review.token }), /locked/);
+    assert.ok((await c.w.unlock({ pin: PIN })).ok);
+    assert.strictEqual((await c.open('', 0, C.address)).address, C.address);
+    if (process.platform === 'win32') {
+      await holdFor(c.w.walletFile, 2500);
+      review = await prepare();
+      assert.ok(c.logs.some((l) => /wallet file busy/.test(l)), 'the file was held');
+      assert.strictEqual(review.inputs, 20);
+    }
+    const sent = [Date.now()];
+    front.hook = (p) => { if (isRelay(p)) sent.push(Date.now()); return null; };
+    const run = await c.startCombine(review.token);
+    await c.w.lock();
+    const end = await run.end;
+    front.hook = null;
+    x.diagnostic(all.length + ' coins, ready to confirm after ' + (at[1] - at[0]) + ' ms, then a batch sent after ' + sent.slice(1).map((m, i) => m - sent[i]).join(', ') + ' ms');
+    assert.deepStrictEqual([end.state, end.sent, end.joined, end.unsure, end.refusals], ['done', 4, many, 0, 0], JSON.stringify(end) + c.logs.slice(-9).join('\n'));
+    assert.deepStrictEqual(Object.values(end.parts), [20, 120, 120, left]);
+    await settle(c);
+    const now = await coins(), bal = await c.w.getBalances();
+    assert.strictEqual(now.length, 3 + 4 + 3, 'the three biggest, a joined coin for each batch, and the change of the first three');
+    assert.ok(all.slice(0, 3).every((n) => now.includes(n)), 'the three biggest are untouched');
+    assert.deepStrictEqual([sum(bal, 'ZPH'), free(bal, 'ZPH')], [before - BigInt(end.fees), before - BigInt(end.fees)]);
+    await c.quit();
+  });
+
+  await t.test('combine: a batch with a lost answer is counted as unsure and never sent again', async () => {
     for (let i = 0; i < 4; i++) await node.pay(B.address, 'ZPH', COIN);
     await settle(b);
     const before = sum(await b.w.getBalances(), 'ZPH');
@@ -149,7 +207,7 @@ test('the whole wallet on a private stagenet', { skip, timeout: 1_500_000 }, asy
     front.hook = async (p, _b, forward) => { if (!/send_?raw_?transaction/.test(p)) return null; relays++; await forward(); return 'drop'; };
     const { review, end } = await b.combine('ZPH');
     front.hook = null;
-    assert.deepStrictEqual([end.state, relays], ['unsure', 1], JSON.stringify(end));
+    assert.deepStrictEqual([end.state, end.joined, end.unsure, relays], ['done', 0, 1, 1], JSON.stringify(end));
     await settle(b);
     assert.strictEqual(sum(await b.w.getBalances(), 'ZPH'), before - BigInt(review.fee), 'it was out');
   });
@@ -331,18 +389,11 @@ test('the whole wallet on a private stagenet', { skip, timeout: 1_500_000 }, asy
   });
 
   await t.test('Windows: a wallet file held open by another program', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
-    const hold = () => new Promise((res, rej) => {
-      const f = Buffer.from(a.w.walletFile).toString('base64');
-      const p = require('child_process').spawn('powershell.exe', ['-NoProfile', '-Command', '$s=[IO.File]::Open([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("' + f +
-        '")),"Open","Read","Read"); [Console]::Out.WriteLine("held"); $null=[Console]::In.ReadLine(); $s.Close()'], { stdio: ['pipe', 'pipe', 'inherit'] });
-      p.stdout.once('data', () => res(() => new Promise((r) => { p.on('exit', r); p.stdin.end('\n'); })));
-      p.once('exit', () => rej(new Error('not held')));
-    });
     a.w.retryMs = 1000;
     let relays = 0;
     front.hook = (p) => { if (/send_?raw_?transaction/.test(p)) relays++; return null; };
     const before = await a.w.getBalances();
-    let free1 = await hold();
+    let free1 = await hold(a.w.walletFile);
     await assert.rejects(a.send('ZPH', B.address, COIN), (e) => e.code === 10);
     assert.strictEqual(relays, 0, 'nothing was sent');
     assert.deepStrictEqual(await a.w.getBalances(), before, 'and no coin is taken');
@@ -355,12 +406,30 @@ test('the whole wallet on a private stagenet', { skip, timeout: 1_500_000 }, asy
     await a.send('ZPH', B.address, COIN);
     assert.strictEqual(relays, 1);
     front.hook = null;
-    free1 = await hold();
+    free1 = await hold(a.w.walletFile);
     await a.w.closeWallet();
     await free1();
     await a.open('', 0, A.address);
     await settle(a);
     assert.ok((await a.w.getTxHistory()).txs.filter((x) => x.out && !x.failed).every((x) => x.confirmed));
+  });
+
+  await t.test('Windows: a wallet file held right after a refused batch still gets its coins freed', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+    for (let i = 0; i < 4; i++) await node.pay(B.address, 'ZPH', COIN);
+    await settle(b);
+    const before = sum(await b.w.getBalances(), 'ZPH'), from = b.logs.length;
+    let tries = 0;
+    front.hook = async (p) => {
+      if (!isRelay(p) || ++tries > 1) return null;
+      await holdFor(b.w.walletFile, 2500);
+      return refusal;
+    };
+    const { end } = await b.combine('ZPH');
+    front.hook = null;
+    assert.ok(b.logs.slice(from).some((l) => /wallet file busy/.test(l)), 'the file was held');
+    assert.deepStrictEqual([end.state, end.refusals, end.unsure], ['done', 1, 0], JSON.stringify(end));
+    await settle(b);
+    assert.strictEqual(sum(await b.w.getBalances(), 'ZPH'), before - BigInt(end.fees));
   });
 
   await t.test('deleting the wallet leaves no file', async () => {

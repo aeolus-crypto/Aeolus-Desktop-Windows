@@ -5,6 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const { EventEmitter } = require('events');
 const win32 = require('../src/platform/win32');
 const { strongBackend } = require('../src/platform/index');
 
@@ -148,22 +149,38 @@ test('windows hello: a forged signature over the challenge fails', async () => {
   assert.strictEqual(await p.biometric.verify('unlock'), 'failed');
 });
 
-test('windows packaging: per-user NSIS installer named Aeolus Wallet v1.4.0', () => {
+test('a wallet file held for a moment by another program is waited out, other storage errors and sends are not', async () => {
+  const { WalletPlugin } = require('../src/main/wallet');
+  const held = 'wallet file: in use (os error 32)';
+  const run = async (m, message, times) => {
+    let calls = 0;
+    const engine = Object.assign(new EventEmitter(), { call: async () => { if (calls++ < times) throw Object.assign(new Error(message), { code: 10 }); return calls; } });
+    const w = new WalletPlugin({ engine, auth: { s: {} }, vault: { get: () => null }, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'held-')), log() {} });
+    Object.assign(w, { open: true, retryMs: 1 });
+    return { r: await w._call(m).catch((e) => e.message), calls };
+  };
+  for (const m of ['coins', 'prepare_combine', 'abandon']) assert.deepStrictEqual(await run(m, held, 3), { r: 4, calls: 4 });
+  assert.deepStrictEqual(await run('abandon', held, 9), { r: held, calls: 4 });
+  for (const m of ['relay_prepared', 'prepare_txs']) assert.deepStrictEqual(await run(m, held, 1), { r: held, calls: 1 });
+  assert.strictEqual((await run('abandon', 'wallet file: disk full (os error 112)', 1)).calls, 1);
+});
+
+test('windows packaging: per-user NSIS installer named Aeolus Wallet v1.4.1', () => {
   const pkg = require('../package.json');
   const b = pkg.build;
   assert.strictEqual(b.productName, 'Aeolus Wallet');
   assert.strictEqual(b.nsis.perMachine, false);
   assert.strictEqual(b.nsis.allowElevation, false);
   assert.strictEqual(b.nsis.deleteAppDataOnUninstall, false, 'uninstall must not delete the wallet');
-  assert.match(b.nsis.artifactName, /^Aeolus-Wallet-v1\.4\.0-Setup-x64\.exe$/);
-  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Wallet v1.4.0');
+  assert.match(b.nsis.artifactName, /^Aeolus-Wallet-v1\.4\.1-Setup-x64\.exe$/);
+  assert.strictEqual(b.nsis.uninstallDisplayName, 'Aeolus Wallet v1.4.1');
   const from = b.win.extraResources.map((r) => r.from);
   assert.deepStrictEqual(from, ['resources/bin-win']);
   assert.deepStrictEqual(b.win.extraResources[0].filter.sort(), ['BUILDINFO', 'aeolus-engine.exe', 'tor.exe']);
   for (const k of ['runAsNode', 'enableNodeOptionsEnvironmentVariable', 'enableNodeCliInspectArguments']) assert.strictEqual(b.electronFuses[k], false, k);
   for (const k of ['enableEmbeddedAsarIntegrityValidation', 'onlyLoadAppFromAsar', 'enableCookieEncryption']) assert.strictEqual(b.electronFuses[k], true, k);
   const html = fs.readFileSync(path.join(__dirname, '..', 'www', 'index.html'), 'utf8');
-  assert.match(html, /Aeolus Wallet v1\.4\.0/);
+  assert.match(html, /Aeolus Wallet v1\.4\.1/);
   assert.ok(!/Aeolus Desktop/.test(html), 'old name still shown in the page');
 });
 

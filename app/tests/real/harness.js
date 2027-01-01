@@ -120,13 +120,16 @@ function startApp(front, { dir = tmp(), engine = ENGINE, network = 'stagenet', t
       if (!w.authorizeSend({ pin: PIN }).ok) throw new Error('not authorized');
       return Object.assign(p, await w.relayPrepared({ token: p.token, nodeUrl: NODE_URL }));
     },
-    async combine(asset) {
+    async startCombine(token) {
       const done = new Promise((r) => { combined = r; });
+      if (!w.authorizeSend({ pin: PIN }).ok) throw new Error('not authorized');
+      await w.startCombine({ token });
+      return { end: done };
+    },
+    async combine(asset) {
       const review = await w.prepareCombine({ asset, nodeUrl: NODE_URL });
       if (review.token === 'none') return { review };
-      if (!w.authorizeSend({ pin: PIN }).ok) throw new Error('not authorized');
-      await w.startCombine({ token: review.token });
-      return { review, end: await done };
+      return { review, end: await (await app.startCombine(review.token)).end };
     },
     async quit() { await w.shutdown(); eng.stop(); gateway.reset(); },
     kill() { if (eng.proc) eng.proc.kill('SIGKILL'); gateway.reset(); },
