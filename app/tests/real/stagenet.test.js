@@ -207,7 +207,7 @@ test('the whole wallet on a private stagenet', { skip, timeout: 1_500_000 }, asy
     front.hook = async (p, _b, forward) => { if (!/send_?raw_?transaction/.test(p)) return null; relays++; await forward(); return 'drop'; };
     const { review, end } = await b.combine('ZPH');
     front.hook = null;
-    assert.deepStrictEqual([end.state, end.joined, end.unsure, relays], ['done', 0, 1, 1], JSON.stringify(end));
+    assert.deepStrictEqual([end.state, end.joined, end.unsure, relays], ['unsure', 0, 1, 1], JSON.stringify(end));
     await settle(b);
     assert.strictEqual(sum(await b.w.getBalances(), 'ZPH'), before - BigInt(review.fee), 'it was out');
   });
